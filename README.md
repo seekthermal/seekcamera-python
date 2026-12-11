@@ -42,7 +42,9 @@ The requirements are
 
 The optional dependencies are
 * [opencv-python](https://github.com/opencv/opencv-python) >=4
-  * Only for the seekcamera-opencv sample
+  * Only for the seekcamera-opencv and seekcamera-opencv_record samples
+* [Pillow](https://python-pillow.org)
+  * Only for the seekcamera-opencv_record sample
 
 ## Getting started :book:
 
@@ -53,6 +55,8 @@ The sample applications demonstrate how to use the most common APIs and features
 
 * seekcamera-opencv
   * Demonstrates how to image and display thermal frames to the screen using OpenCV's drawing functions.
+* seekcamera-opencv_record
+  * Demonstrates how to record thermal frames to disk and how to render them to a video.
 * seekcamera-simple
   * Demonstrates how to export frame pixel values to disk as a CSV file.
 
