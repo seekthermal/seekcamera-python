@@ -3168,17 +3168,6 @@ class SeekCameraFrameHeader(object):
         """
         return SeekCameraFilterState(self._header.flat_scene_correction_filter_state)
 
-    @property
-    def sharpen_correction_filter_state(self):
-        """Gets the state of the sharpen correction filter.
-
-        Returns
-        -------
-        SeekCameraFilterState
-            State of the sharpen correction filter.
-        """
-        return SeekCameraFilterState(self._header.sharpen_correction_filter_state)
-
 
 class SeekFrame:
     """Represents an arbitrary frame.

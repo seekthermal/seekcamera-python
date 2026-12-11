@@ -808,7 +808,6 @@ class CSeekCameraFrameHeader(ctypes.Structure):
         ("linear_agc_reserved", ctypes.c_uint8 * 32),
         ("gradient_correction_filter_state", ctypes.c_uint8),
         ("flat_scene_correction_filter_state", ctypes.c_uint8),
-        ("sharpen_correction_filter_state", ctypes.c_uint8),
         ("reserved", ctypes.c_uint8 * 1798),
     ]
 
