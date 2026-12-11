@@ -732,8 +732,12 @@ class SeekCameraManager(object):
                 self._cameras.append(camera)
                 self._event_callback(camera_, event_type_, None, self._user_data)
             elif event_type_ == SeekCameraManagerEvent.DISCONNECT:
-                self._event_callback(camera_, event_type_, None, self._user_data)
-                self._cameras.remove(camera)
+                # The SDK frees the camera once this event has been handled, so it has
+                # to leave the list also if the user callback raises.
+                try:
+                    self._event_callback(camera_, event_type_, None, self._user_data)
+                finally:
+                    self._cameras[:] = [c for c in self._cameras if c != camera]
             elif event_type_ == SeekCameraManagerEvent.ERROR:
                 error = error_from_status(event_status)
                 self._event_callback(camera_, event_type_, error, self._user_data)

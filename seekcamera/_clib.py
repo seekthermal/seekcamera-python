@@ -932,8 +932,14 @@ def cseekcamera_manager_register_event_callback(manager, callback, user_data):
             manager.cameras.append(camera_)
             manager.event_callback(camera_, event_type, event_status, manager.user_data)
         elif event_type == 1:  # Disconnect
-            manager.event_callback(camera_, event_type, event_status, manager.user_data)
-            manager.cameras.remove(camera_)
+            # The SDK frees the camera once this event has been handled, so it has to
+            # leave the list also if the user callback raises.
+            try:
+                manager.event_callback(
+                    camera_, event_type, event_status, manager.user_data
+                )
+            finally:
+                manager.cameras[:] = [c for c in manager.cameras if c != camera_]
         elif event_type == 2:  # Error
             manager.event_callback(camera_, event_type, event_status, manager.user_data)
         elif event_type == 3:  # Ready to pair
