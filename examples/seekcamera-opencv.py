@@ -27,7 +27,6 @@ from seekcamera import (
     SeekCameraManagerEvent,
     SeekCameraFrameFormat,
     SeekCamera,
-    SeekFrame,
 )
 
 
@@ -36,7 +35,7 @@ class Renderer:
 
     def __init__(self):
         self.busy = False
-        self.frame = SeekFrame()
+        self.image = None
         self.camera = SeekCamera()
         self.frame_condition = Condition()
         self.first_frame = True
@@ -57,11 +56,16 @@ def on_frame(_camera, camera_frame, renderer):
         but in this case it is a reference to the renderer object.
     """
 
+    # The frame data belongs to the SDK and is only valid inside this callback.
+    # Copy what the main thread needs.
+    frame = camera_frame.color_argb8888
+    image = frame.data.copy()
+
     # Acquire the condition variable and notify the main thread
     # that a new frame is ready to render. This is required since
     # all rendering done by OpenCV needs to happen on the main thread.
     with renderer.frame_condition:
-        renderer.frame = camera_frame.color_argb8888
+        renderer.image = image
         renderer.frame_condition.notify()
 
 
@@ -126,7 +130,7 @@ def on_event(camera, event_type, event_status, renderer):
             # Stop imaging and reset all the renderer state.
             camera.capture_session_stop()
             renderer.camera = None
-            renderer.frame = None
+            renderer.image = None
             renderer.busy = False
 
     elif event_type == SeekCameraManagerEvent.ERROR:
@@ -150,8 +154,9 @@ def main():
             # A condition variable is used to synchronize the access to the renderer;
             # it will be notified by the user defined frame available callback thread.
             with renderer.frame_condition:
-                if renderer.frame_condition.wait(150.0 / 1000.0):
-                    img = renderer.frame.data
+                received = renderer.frame_condition.wait(150.0 / 1000.0)
+                img = renderer.image
+                if received and img is not None:
 
                     # Resize the rendering window.
                     if renderer.first_frame:

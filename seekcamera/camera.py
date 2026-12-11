@@ -3341,6 +3341,11 @@ class SeekFrame:
     def data(self):
         """Gets the pixel data of the frame.
 
+        The array is a view of memory that belongs to the SDK, not a copy. It is only
+        valid inside the frame available callback, or while the camera frame is locked
+        (see SeekCameraFrame.lock). To keep the data longer, copy it inside the
+        callback, e.g. with ``frame.data.copy()``.
+
         Returns
         -------
         numpy.array
@@ -3404,6 +3409,10 @@ class SeekFrame:
     def header(self):
         """Gets the frame header.
 
+        The header is a copy, so it stays valid after the frame available callback
+        has returned. Like the frame data, it has to be read inside the callback, or
+        while the camera frame is locked.
+
         Returns
         -------
         SeekCameraFrameHeader
@@ -3414,4 +3423,6 @@ class SeekFrame:
         if not header:
             return None
 
-        return SeekCameraFrameHeader(header.contents)
+        return SeekCameraFrameHeader(
+            _clib.CSeekCameraFrameHeader.from_buffer_copy(header.contents)
+        )
