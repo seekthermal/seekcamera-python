@@ -17,6 +17,7 @@
 import ctypes
 import unicodedata
 from enum import IntEnum
+from typing import Any, Callable, Iterable, Iterator, List, Optional, Tuple, overload
 
 import numpy as np
 
@@ -24,12 +25,29 @@ from seekcamera import _clib
 from seekcamera.error import (
     is_error,
     error_from_status,
+    SeekCameraError,
     SeekCameraInvalidParameterError,
     SeekCameraNotSupportedError,
 )
 
+# Color value of a color palette in (b, g, r, a) order.
+_Color = Tuple[int, int, int, int]
 
-def _require_sdk_functions(feature, *names):
+# Callback of the camera manager: callback(camera, event_type, event_status, user_data).
+# The event status is an error for an ERROR event and None for the other events.
+_EventCallback = Callable[
+    ["SeekCamera", "SeekCameraManagerEvent", Optional[SeekCameraError], Any], object
+]
+
+# Callback for new frames: callback(camera, camera_frame, user_data).
+_FrameAvailableCallback = Callable[["SeekCamera", "SeekCameraFrame", Any], object]
+
+# Callback for the progress of a memory access: callback(progress, user_data), with the
+# progress in percent.
+_MemoryAccessCallback = Callable[[int, Any], object]
+
+
+def _require_sdk_functions(feature: str, *names: str) -> None:
     """Checks that the loaded SDK library exports the functions a feature needs.
 
     Some features exist only in some SDK versions. Without this check, using one
@@ -59,7 +77,7 @@ class _SeekCameraEnum(IntEnum):
     """
 
     @classmethod
-    def _missing_(cls, value):
+    def _missing_(cls, value: object) -> Any:
         if not isinstance(value, int):
             return None
 
@@ -69,7 +87,7 @@ class _SeekCameraEnum(IntEnum):
         return member
 
 
-def _id_from_sdk(raw):
+def _id_from_sdk(raw: bytes) -> str:
     """Converts an identifier that the SDK returned as bytes to a string.
 
     The SDK fills the identifiers with ASCII. Text that is not valid UTF-8 is cut off
@@ -118,10 +136,10 @@ class SeekCameraManagerEvent(_SeekCameraEnum):
     ERROR = 2
     READY_TO_PAIR = 3
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraManagerEvent({})".format(self.value)
 
 
@@ -142,10 +160,10 @@ class SeekCameraIOType(_SeekCameraEnum):
     SPI = 0x02
     VIDEO = 0x04
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraIOType({})".format(self.value)
 
 
@@ -164,16 +182,18 @@ class SeekCameraFirmwareVersion(object):
         Minor firmware version.
     """
 
-    def __init__(self, product=0, variant=0, major=0, minor=0):
+    def __init__(
+        self, product: int = 0, variant: int = 0, major: int = 0, minor: int = 0
+    ) -> None:
         self.product = product
         self.variant = variant
         self.major = major
         self.minor = minor
 
-    def __str__(self):
+    def __str__(self) -> str:
         return "{}.{}.{}.{}".format(self.product, self.variant, self.major, self.minor)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraFirmwareVersion({}, {}, {}, {})".format(
             self.product, self.variant, self.major, self.minor
         )
@@ -199,10 +219,10 @@ class SeekCameraAppResourcesRegion(_SeekCameraEnum):
     REGION_1 = 12
     REGION_2 = 13
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraAppResourcesRegion({})".format(self.value)
 
 
@@ -246,10 +266,10 @@ class SeekCameraColorPalette(_SeekCameraEnum):
     USER_3 = 12
     USER_4 = 13
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraColorPalette({})".format(self.value)
 
 
@@ -273,7 +293,7 @@ class SeekCameraColorPaletteData(object):
     >>> print(palette_data[1:4])
     """
 
-    def __init__(self, data=None):
+    def __init__(self, data: Optional[Iterable[_Color]] = None) -> None:
         """Creates a color palette data object.
 
         Parameters
@@ -288,10 +308,10 @@ class SeekCameraColorPaletteData(object):
 
         self._data = list(data)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraColorPaletteData({})".format(self._data)
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[_Color]:
         """Iterates through the color values in the color palette data.
 
         Returns
@@ -300,6 +320,12 @@ class SeekCameraColorPaletteData(object):
             New iterator over the color values in (b, g, r, a) order.
         """
         return iter(self._data)
+
+    @overload
+    def __getitem__(self, key: int) -> _Color: ...
+
+    @overload
+    def __getitem__(self, key: slice) -> List[_Color]: ...
 
     def __getitem__(self, key):
         """Gets an color value or slice of color values.
@@ -319,6 +345,12 @@ class SeekCameraColorPaletteData(object):
         else:
             return self._data[key]
 
+    @overload
+    def __setitem__(self, key: int, data: _Color) -> None: ...
+
+    @overload
+    def __setitem__(self, key: slice, data: Iterable[_Color]) -> None: ...
+
     def __setitem__(self, key, data):
         """Sets an color value or slice of color values.
 
@@ -334,7 +366,7 @@ class SeekCameraColorPaletteData(object):
         else:
             self._data[key] = data
 
-    def __len__(self):
+    def __len__(self) -> int:
         """Gets the number of color values in the color palette data.
 
         Returns
@@ -363,10 +395,10 @@ class SeekCameraAGCMode(_SeekCameraEnum):
     HISTEQ = 1
     LEGACY_HISTEQ = 2
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraAGCMode({})".format(self.value)
 
 
@@ -401,10 +433,10 @@ class SeekCameraLinearAGCLockMode(_SeekCameraEnum):
     MANUAL_MIN = 2
     MANUAL_MAX = 3
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraLinearAGCLockMode({})".format(self.value)
 
 
@@ -429,10 +461,10 @@ class SeekCameraPipelineMode(_SeekCameraEnum):
     SEEKVISION = 2
     EAGLE = 3
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraPipelineMode({})".format(self.value)
 
 
@@ -455,10 +487,10 @@ class SeekCameraShutterMode(_SeekCameraEnum):
     AUTO = 0
     MANUAL = 1
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraShutterMode({})".format(self.value)
 
 
@@ -480,10 +512,10 @@ class SeekCameraTemperatureUnit(_SeekCameraEnum):
     FAHRENHEIT = 1
     KELVIN = 2
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraTemperatureUnit({})".format(self.value)
 
 
@@ -499,13 +531,15 @@ class SeekCameraUSBIOProperties(object):
         indicated by a value strictly greater than zero.
     """
 
-    def __init__(self, bus_number=0, port_numbers=None):
+    def __init__(
+        self, bus_number: int = 0, port_numbers: Optional[List[int]] = None
+    ) -> None:
         if port_numbers is None:
             port_numbers = [0] * 8
         self.bus_number = bus_number
         self.port_numbers = port_numbers
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraUSBIOProperties({}, {})".format(
             self.bus_number, self.port_numbers
         )
@@ -524,11 +558,11 @@ class SeekCameraSPIIOProperties(object):
         to the chip select (cs) number set in the SPI configuration file.
     """
 
-    def __init__(self, bus_number=0, cs_number=0):
+    def __init__(self, bus_number: int = 0, cs_number: int = 0) -> None:
         self.bus_number = bus_number
         self.cs_number = cs_number
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraSPIIoProperties({}, {})".format(
             self.bus_number, self.cs_number
         )
@@ -547,7 +581,12 @@ class SeekCameraIOProperties(object):
         Contains properties of SPI cameras.
     """
 
-    def __init__(self, type_, usb=None, spi=None):
+    def __init__(
+        self,
+        type_: SeekCameraIOType,
+        usb: Optional[SeekCameraUSBIOProperties] = None,
+        spi: Optional[SeekCameraSPIIOProperties] = None,
+    ) -> None:
         if usb is None:
             usb = SeekCameraUSBIOProperties()
 
@@ -558,7 +597,7 @@ class SeekCameraIOProperties(object):
         self.usb = usb
         self.spi = spi
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraIOProperties({}, {}, {})".format(
             self.type, self.usb, self.spi
         )
@@ -583,10 +622,10 @@ class SeekCameraFilter(_SeekCameraEnum):
     FLAT_SCENE_CORRECTION = 1
     SHARPEN_CORRECTION = 2
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraFilter({})".format(self.value)
 
 
@@ -604,10 +643,10 @@ class SeekCameraFilterState(_SeekCameraEnum):
     DISABLED = 0
     ENABLED = 1
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraFilterState({})".format(self.value)
 
 
@@ -629,10 +668,10 @@ class SeekCameraHistEQAGCGainLimitFactorMode(_SeekCameraEnum):
     AUTO = 0
     MANUAL = 1
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraHistEQAGCGainLimitFactorMode({})".format(self.value)
 
 
@@ -659,10 +698,10 @@ class SeekCameraHistEQAGCPlateauRedistributionMode(_SeekCameraEnum):
     ALL_BINS = 1
     ACTIVE_BINS_ONLY = 2
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraHistEQAGCPlateauRedistributionMode({})".format(self.value)
 
 
@@ -679,10 +718,10 @@ class SeekCameraFlatSceneCorrectionID(_SeekCameraEnum):
 
     ID_0 = 0
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraFlatSceneCorrectionID({})".format(self.value)
 
 
@@ -698,7 +737,7 @@ class SeekCameraManager(object):
         Registers a user event callback function with the camera manager.
     """
 
-    def __init__(self, discovery_mode):
+    def __init__(self, discovery_mode: int) -> None:
         """Creates the camera manager responsible for managing Seek cameras.
 
         Parameters
@@ -715,10 +754,10 @@ class SeekCameraManager(object):
         """
         self._discovery_mode = discovery_mode
 
-        self._user_data = None
-        self._event_callback = None
-        self._event_callback_ctypes = None
-        self._cameras = []
+        self._user_data = None  # type: Any
+        self._event_callback = None  # type: Any
+        self._event_callback_ctypes = None  # type: Any
+        self._cameras = []  # type: List[_clib.CSeekCamera]
 
         _clib.configure_dll()
 
@@ -726,16 +765,16 @@ class SeekCameraManager(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def __enter__(self):
+    def __enter__(self) -> "SeekCameraManager":
         return self
 
-    def __exit__(self, *a):
+    def __exit__(self, *a: Any) -> None:
         self.destroy()
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraManager({})".format(repr(self._discovery_mode))
 
-    def destroy(self):
+    def destroy(self) -> None:
         """Destroys and invalidates an existing camera manager.
 
         Raises
@@ -747,7 +786,9 @@ class SeekCameraManager(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def register_event_callback(self, callback, user_data=None):
+    def register_event_callback(
+        self, callback: _EventCallback, user_data: Any = None
+    ) -> None:
         """Registers a user event callback function with the camera manager.
 
         The callback is fired every time the camera manager receives an event. Only one
@@ -911,7 +952,7 @@ class SeekCamera(object):
         Gets the state of an image processing filter.
     """
 
-    def __init__(self, camera=None):
+    def __init__(self, camera: Optional[_clib.CSeekCamera] = None) -> None:
         """Creates a new SeekCamera.
 
         Parameters
@@ -930,11 +971,11 @@ class SeekCamera(object):
             raise SeekCameraInvalidParameterError
 
         self._camera = camera
-        self._user_data = None
-        self._frame_available_callback = None
-        self._frame_available_callback_ctypes = None
+        self._user_data = None  # type: Any
+        self._frame_available_callback = None  # type: Any
+        self._frame_available_callback_ctypes = None  # type: Any
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         """Checks if two objects refer to the same camera of the SDK.
 
         Every manager event passes a new SeekCamera object for the camera it is about.
@@ -945,14 +986,14 @@ class SeekCamera(object):
 
         return self._camera == other._camera
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash(self._camera)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCamera({})".format(self._camera)
 
     @property
-    def io_type(self):
+    def io_type(self) -> SeekCameraIOType:
         """Gets the IO type of the camera.
 
         Returns
@@ -972,7 +1013,7 @@ class SeekCamera(object):
         return SeekCameraIOType(io_type.value)
 
     @property
-    def io_properties(self):
+    def io_properties(self) -> SeekCameraIOProperties:
         """Gets the IO properties of the camera.
 
         Returns
@@ -1009,7 +1050,7 @@ class SeekCamera(object):
         return SeekCameraIOProperties(SeekCameraIOType(properties.type))
 
     @property
-    def chipid(self):
+    def chipid(self) -> str:
         """Gets the chip identifier (CID) of the camera.
 
         Returns
@@ -1029,7 +1070,7 @@ class SeekCamera(object):
         return _id_from_sdk(cid.value)
 
     @property
-    def serial_number(self):
+    def serial_number(self) -> str:
         """Gets the serial number (SN) of the camera.
 
         Returns
@@ -1049,7 +1090,7 @@ class SeekCamera(object):
         return _id_from_sdk(sn.value)
 
     @property
-    def core_part_number(self):
+    def core_part_number(self) -> str:
         """Gets the core part number (CPN) of the camera.
 
         Returns
@@ -1069,7 +1110,7 @@ class SeekCamera(object):
         return _id_from_sdk(cpn.value)
 
     @property
-    def firmware_version(self):
+    def firmware_version(self) -> SeekCameraFirmwareVersion:
         """Gets the firmware version of the camera.
 
         Returns
@@ -1089,7 +1130,7 @@ class SeekCamera(object):
         return SeekCameraFirmwareVersion(fw.product, fw.variant, fw.major, fw.minor)
 
     @property
-    def thermography_window(self):
+    def thermography_window(self) -> Tuple[int, int, int, int]:
         """Gets/sets the thermography window of the camera.
 
         The thermography window is expressed in image coordinates. The global origin is
@@ -1121,7 +1162,7 @@ class SeekCamera(object):
         return x.value, y.value, w.value, h.value
 
     @thermography_window.setter
-    def thermography_window(self, window):
+    def thermography_window(self, window: Tuple[int, int, int, int]) -> None:
         _require_sdk_functions(
             "thermography_window", "seekcamera_set_thermography_window"
         )
@@ -1134,7 +1175,12 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def update_firmware(self, upgrade_file, callback=None, user_data=None):
+    def update_firmware(
+        self,
+        upgrade_file: str,
+        callback: Optional[_MemoryAccessCallback] = None,
+        user_data: Any = None,
+    ) -> None:
         """Updates the camera firmware using a firmware file on the host OS.
 
         An optional callback can be used to provide progress updates.
@@ -1175,7 +1221,12 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def store_calibration_data(self, source_dir, callback=None, user_data=None):
+    def store_calibration_data(
+        self,
+        source_dir: Optional[str],
+        callback: Optional[_MemoryAccessCallback] = None,
+        user_data: Any = None,
+    ) -> None:
         """Stores calibration data and pairs the camera.
 
         An optional callback can be used to provide progress updates.
@@ -1221,7 +1272,12 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def store_flat_scene_correction(self, fsc_id, callback=None, user_data=None):
+    def store_flat_scene_correction(
+        self,
+        fsc_id: SeekCameraFlatSceneCorrectionID,
+        callback: Optional[_MemoryAccessCallback] = None,
+        user_data: Any = None,
+    ) -> None:
         """Stores a flat scene correction (FSC).
 
         The FSC is always stored to the host filesystem; it is also stored to the
@@ -1262,7 +1318,12 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def delete_flat_scene_correction(self, fsc_id, callback=None, user_data=None):
+    def delete_flat_scene_correction(
+        self,
+        fsc_id: SeekCameraFlatSceneCorrectionID,
+        callback: Optional[_MemoryAccessCallback] = None,
+        user_data: Any = None,
+    ) -> None:
         """Deletes a flat scene correction (FSC).
 
         The FSC will be deleted from any location it was stored. An optional callback
@@ -1300,7 +1361,13 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def load_app_resources(self, region, data_size, callback=None, user_data=None):
+    def load_app_resources(
+        self,
+        region: SeekCameraAppResourcesRegion,
+        data_size: int,
+        callback: Optional[_MemoryAccessCallback] = None,
+        user_data: Any = None,
+    ) -> bytearray:
         """Loads application resources into host memory.
 
         The source region may either be the camera internal memory or the SDK internal
@@ -1345,8 +1412,13 @@ class SeekCamera(object):
         return bytearray(data)
 
     def store_app_resources(
-        self, region, data, data_size, callback=None, user_data=None
-    ):
+        self,
+        region: SeekCameraAppResourcesRegion,
+        data: bytearray,
+        data_size: int,
+        callback: Optional[_MemoryAccessCallback] = None,
+        user_data: Any = None,
+    ) -> None:
         """Stores application resources to either the host or the device.
 
         The source region is host memory. The destination region may either be the
@@ -1389,7 +1461,7 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def capture_session_start(self, frame_format):
+    def capture_session_start(self, frame_format: int) -> None:
         """Begins streaming frames of the specified formats from the camera.
 
         Generally a frame available callback should be pre-registered in order to
@@ -1420,7 +1492,7 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def capture_session_stop(self):
+    def capture_session_stop(self) -> None:
         """Stops streaming frames from the camera.
 
         Raises
@@ -1433,7 +1505,9 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def register_frame_available_callback(self, callback, user_data=None):
+    def register_frame_available_callback(
+        self, callback: _FrameAvailableCallback, user_data: Any = None
+    ) -> None:
         """Registers a user frame available callback function with the camera.
 
         The callback is fired every time a new frame is available. There can only be
@@ -1473,7 +1547,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def color_palette(self):
+    def color_palette(self) -> SeekCameraColorPalette:
         """Gets/sets the active color palette.
 
         Color palettes are used to colorize the image. Settings are refreshed between
@@ -1496,7 +1570,7 @@ class SeekCamera(object):
         return SeekCameraColorPalette(palette.value)
 
     @color_palette.setter
-    def color_palette(self, palette):
+    def color_palette(self, palette: SeekCameraColorPalette) -> None:
         if not isinstance(palette, SeekCameraColorPalette):
             raise SeekCameraInvalidParameterError
 
@@ -1505,7 +1579,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def pipeline_mode(self):
+    def pipeline_mode(self) -> SeekCameraPipelineMode:
         """Gets/sets the active pipeline mode.
 
         Settings are refreshed between frames. This method can only be performed after
@@ -1528,7 +1602,7 @@ class SeekCamera(object):
         return SeekCameraPipelineMode(mode.value)
 
     @pipeline_mode.setter
-    def pipeline_mode(self, mode):
+    def pipeline_mode(self, mode: SeekCameraPipelineMode) -> None:
         if not isinstance(mode, SeekCameraPipelineMode):
             raise SeekCameraInvalidParameterError
 
@@ -1537,7 +1611,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def agc_mode(self):
+    def agc_mode(self) -> SeekCameraAGCMode:
         """Gets/sets the active AGC mode.
 
         Settings are refreshed between frames. This method can only be performed after
@@ -1560,7 +1634,7 @@ class SeekCamera(object):
         return SeekCameraAGCMode(mode.value)
 
     @agc_mode.setter
-    def agc_mode(self, mode):
+    def agc_mode(self, mode: SeekCameraAGCMode) -> None:
         if not isinstance(mode, SeekCameraAGCMode):
             raise SeekCameraInvalidParameterError
 
@@ -1569,7 +1643,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_plateau(self):
+    def histeq_agc_plateau(self) -> float:
         """Gets/sets the plateau value used for HistEQ AGC.
 
         Settings are refreshed between frames.
@@ -1591,13 +1665,15 @@ class SeekCamera(object):
         return plateau.value
 
     @histeq_agc_plateau.setter
-    def histeq_agc_plateau(self, plateau):
+    def histeq_agc_plateau(self, plateau: float) -> None:
         status = _clib.cseekcamera_set_histeq_agc_plateau(self._camera, plateau)
         if is_error(status):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_plateau_redistribution_mode(self):
+    def histeq_agc_plateau_redistribution_mode(
+        self,
+    ) -> SeekCameraHistEQAGCPlateauRedistributionMode:
         """Gets/sets the plateau redistribution mode used for HistEQ AGC.
 
         The plateau value limits the percentage of pixels that can be in a single histogram bin.
@@ -1624,7 +1700,9 @@ class SeekCamera(object):
         return SeekCameraHistEQAGCPlateauRedistributionMode(mode.value)
 
     @histeq_agc_plateau_redistribution_mode.setter
-    def histeq_agc_plateau_redistribution_mode(self, mode):
+    def histeq_agc_plateau_redistribution_mode(
+        self, mode: SeekCameraHistEQAGCPlateauRedistributionMode
+    ) -> None:
         status = _clib.cseekcamera_set_histeq_agc_plateau_redistribution_mode(
             self._camera, mode
         )
@@ -1632,7 +1710,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_gain_limit(self):
+    def histeq_agc_gain_limit(self) -> float:
         """Gets/sets the gain limit value used for HistEQ AGC.
 
         Settings are refreshed between frames.
@@ -1654,13 +1732,15 @@ class SeekCamera(object):
         return limit.value
 
     @histeq_agc_gain_limit.setter
-    def histeq_agc_gain_limit(self, limit):
+    def histeq_agc_gain_limit(self, limit: float) -> None:
         status = _clib.cseekcamera_set_histeq_agc_gain_limit(self._camera, limit)
         if is_error(status):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_gain_limit_factor_mode(self):
+    def histeq_agc_gain_limit_factor_mode(
+        self,
+    ) -> SeekCameraHistEQAGCGainLimitFactorMode:
         """Gets/sets the state of the gain limit factor used for HistEQ AGC.
 
         Settings are refreshed between frames.
@@ -1685,7 +1765,9 @@ class SeekCamera(object):
         return SeekCameraHistEQAGCGainLimitFactorMode(mode.value)
 
     @histeq_agc_gain_limit_factor_mode.setter
-    def histeq_agc_gain_limit_factor_mode(self, mode):
+    def histeq_agc_gain_limit_factor_mode(
+        self, mode: SeekCameraHistEQAGCGainLimitFactorMode
+    ) -> None:
         if not isinstance(mode, SeekCameraHistEQAGCGainLimitFactorMode):
             raise SeekCameraInvalidParameterError
 
@@ -1697,7 +1779,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_gain_limit_factor_xmax(self):
+    def histeq_agc_gain_limit_factor_xmax(self) -> int:
         """Gets/sets the xmax value (for gain limit factor) used for HistEQ AGC.
 
         Settings are refreshed between frames.
@@ -1722,7 +1804,7 @@ class SeekCamera(object):
         return xmax.value
 
     @histeq_agc_gain_limit_factor_xmax.setter
-    def histeq_agc_gain_limit_factor_xmax(self, xmax):
+    def histeq_agc_gain_limit_factor_xmax(self, xmax: int) -> None:
         status = _clib.cseekcamera_set_histeq_agc_gain_limit_factor_xmax(
             self._camera, xmax
         )
@@ -1731,7 +1813,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_gain_limit_factor_ymin(self):
+    def histeq_agc_gain_limit_factor_ymin(self) -> float:
         """Gets/sets the ymin value (for gain limit factor) used for HistEQ AGC.
 
         Settings are refreshed between frames.
@@ -1756,7 +1838,7 @@ class SeekCamera(object):
         return ymin.value
 
     @histeq_agc_gain_limit_factor_ymin.setter
-    def histeq_agc_gain_limit_factor_ymin(self, ymin):
+    def histeq_agc_gain_limit_factor_ymin(self, ymin: float) -> None:
         status = _clib.cseekcamera_set_histeq_agc_gain_limit_factor_ymin(
             self._camera, ymin
         )
@@ -1765,7 +1847,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_alpha_time(self):
+    def histeq_agc_alpha_time(self) -> float:
         """Gets/sets the alpha time value HistEQ AGC.
 
         Settings are refreshed between frames.
@@ -1790,7 +1872,7 @@ class SeekCamera(object):
         return alpha_time.value
 
     @histeq_agc_alpha_time.setter
-    def histeq_agc_alpha_time(self, alpha_time):
+    def histeq_agc_alpha_time(self, alpha_time: float) -> None:
         status = _clib.cseekcamera_set_histeq_agc_alpha_time_seconds(
             self._camera, alpha_time
         )
@@ -1799,7 +1881,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_trim_left(self):
+    def histeq_agc_trim_left(self) -> float:
         """Gets/sets the histogram left trim percentage used for HistEQ AGC.
 
         Settings are refreshed between frames.
@@ -1822,14 +1904,14 @@ class SeekCamera(object):
         return trim_left.value
 
     @histeq_agc_trim_left.setter
-    def histeq_agc_trim_left(self, trim_left):
+    def histeq_agc_trim_left(self, trim_left: float) -> None:
         status = _clib.cseekcamera_set_histeq_agc_trim_left(self._camera, trim_left)
 
         if is_error(status):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_trim_right(self):
+    def histeq_agc_trim_right(self) -> float:
         """Gets/sets the histogram right trim percentage used for HistEQ AGC.
 
         Settings are refreshed between frames.
@@ -1852,14 +1934,14 @@ class SeekCamera(object):
         return trim_right.value
 
     @histeq_agc_trim_right.setter
-    def histeq_agc_trim_right(self, trim_left):
+    def histeq_agc_trim_right(self, trim_left: float) -> None:
         status = _clib.cseekcamera_set_histeq_agc_trim_right(self._camera, trim_left)
 
         if is_error(status):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_roi_left(self):
+    def histeq_agc_roi_left(self) -> int:
         """Gets/sets the left ROI used for HistEQ AGC.
 
         Settings are refreshed between frames.
@@ -1882,14 +1964,14 @@ class SeekCamera(object):
         return left.value
 
     @histeq_agc_roi_left.setter
-    def histeq_agc_roi_left(self, left):
+    def histeq_agc_roi_left(self, left: int) -> None:
         status = _clib.cseekcamera_set_histeq_agc_roi_left(self._camera, left)
 
         if is_error(status):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_roi_top(self):
+    def histeq_agc_roi_top(self) -> int:
         """Gets/sets the top ROI used for HistEQ AGC.
 
         Settings are refreshed between frames.
@@ -1912,14 +1994,14 @@ class SeekCamera(object):
         return top.value
 
     @histeq_agc_roi_top.setter
-    def histeq_agc_roi_top(self, top):
+    def histeq_agc_roi_top(self, top: int) -> None:
         status = _clib.cseekcamera_set_histeq_agc_roi_top(self._camera, top)
 
         if is_error(status):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_roi_width(self):
+    def histeq_agc_roi_width(self) -> int:
         """Gets/sets the width ROI used for HistEQ AGC.
 
         Settings are refreshed between frames.
@@ -1942,14 +2024,14 @@ class SeekCamera(object):
         return width.value
 
     @histeq_agc_roi_width.setter
-    def histeq_agc_roi_width(self, width):
+    def histeq_agc_roi_width(self, width: int) -> None:
         status = _clib.cseekcamera_set_histeq_agc_roi_width(self._camera, width)
 
         if is_error(status):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_roi_height(self):
+    def histeq_agc_roi_height(self) -> int:
         """Gets/sets the height ROI used for HistEQ AGC.
 
         Settings are refreshed between frames.
@@ -1972,21 +2054,21 @@ class SeekCamera(object):
         return height.value
 
     @histeq_agc_roi_height.setter
-    def histeq_agc_roi_height(self, height):
+    def histeq_agc_roi_height(self, height: int) -> None:
         status = _clib.cseekcamera_set_histeq_agc_roi_height(self._camera, height)
 
         if is_error(status):
             raise error_from_status(status)
 
     @property
-    def histeq_agc_roi_enable(self):
+    def histeq_agc_roi_enable(self) -> bool:
         """Gets/sets the enable ROI used for HistEQ AGC.
 
         Settings are refreshed between frames.
 
         Returns
         -------
-        int
+        bool
             Enable ROI used for HistEQ AGC.
 
         Raises
@@ -2002,21 +2084,21 @@ class SeekCamera(object):
         return enable.value
 
     @histeq_agc_roi_enable.setter
-    def histeq_agc_roi_enable(self, enable):
+    def histeq_agc_roi_enable(self, enable: bool) -> None:
         status = _clib.cseekcamera_set_histeq_agc_roi_enable(self._camera, enable)
 
         if is_error(status):
             raise error_from_status(status)
 
     @property
-    def linear_agc_lock_mode(self):
+    def linear_agc_lock_mode(self) -> SeekCameraLinearAGCLockMode:
         """Gets/sets the lock mode used for Linear AGC.
 
         Settings are refreshed between frames.
 
         Returns
         -------
-        SeekCameraLinearAGCMode
+        SeekCameraLinearAGCLockMode
             Lock mode used for Linear AGC.
 
         Raises
@@ -2031,7 +2113,7 @@ class SeekCamera(object):
         return SeekCameraLinearAGCLockMode(mode.value)
 
     @linear_agc_lock_mode.setter
-    def linear_agc_lock_mode(self, mode):
+    def linear_agc_lock_mode(self, mode: SeekCameraLinearAGCLockMode) -> None:
         if not isinstance(mode, SeekCameraLinearAGCLockMode):
             raise SeekCameraInvalidParameterError
 
@@ -2040,14 +2122,14 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def linear_agc_lock_min(self):
+    def linear_agc_lock_min(self) -> float:
         """Gets/sets the minimum lock value used for Linear AGC.
 
         Settings are refreshed between frames.
 
         Returns
         -------
-        int:
+        float
             Minimum lock value used for Linear AGC.
 
         Raises
@@ -2062,20 +2144,20 @@ class SeekCamera(object):
         return lock_min.value
 
     @linear_agc_lock_min.setter
-    def linear_agc_lock_min(self, lock_min):
+    def linear_agc_lock_min(self, lock_min: float) -> None:
         status = _clib.cseekcamera_set_linear_agc_lock_min(self._camera, lock_min)
         if is_error(status):
             raise error_from_status(status)
 
     @property
-    def linear_agc_lock_max(self):
+    def linear_agc_lock_max(self) -> float:
         """Gets/sets the maximum lock value used for Linear AGC.
 
         Settings are refreshed between frames.
 
         Returns
         -------
-        int:
+        float
             Minimum lock value used for Linear AGC.
 
         Raises
@@ -2090,13 +2172,13 @@ class SeekCamera(object):
         return lock_max.value
 
     @linear_agc_lock_max.setter
-    def linear_agc_lock_max(self, lock_max):
+    def linear_agc_lock_max(self, lock_max: float) -> None:
         status = _clib.cseekcamera_set_linear_agc_lock_max(self._camera, lock_max)
         if is_error(status):
             raise error_from_status(status)
 
     @property
-    def shutter_mode(self):
+    def shutter_mode(self) -> SeekCameraShutterMode:
         """Gets/sets the active shutter mode.
 
         Settings are refreshed between frames.
@@ -2120,7 +2202,7 @@ class SeekCamera(object):
         return SeekCameraShutterMode(mode.value)
 
     @shutter_mode.setter
-    def shutter_mode(self, mode):
+    def shutter_mode(self, mode: SeekCameraShutterMode) -> None:
         if not isinstance(mode, SeekCameraShutterMode):
             raise SeekCameraInvalidParameterError
 
@@ -2129,7 +2211,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def temperature_unit(self):
+    def temperature_unit(self) -> SeekCameraTemperatureUnit:
         """Gets/sets the active temperature unit.
 
         Settings are refreshed between frames.
@@ -2151,7 +2233,7 @@ class SeekCamera(object):
         return SeekCameraTemperatureUnit(unit.value)
 
     @temperature_unit.setter
-    def temperature_unit(self, unit):
+    def temperature_unit(self, unit: SeekCameraTemperatureUnit) -> None:
         if not isinstance(unit, SeekCameraTemperatureUnit):
             raise SeekCameraInvalidParameterError
 
@@ -2159,7 +2241,7 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def shutter_trigger(self):
+    def shutter_trigger(self) -> None:
         """Triggers the camera to shutter as soon as possible.
 
         WARNING: Shutter commands are only applicable to Mosaic Cores.
@@ -2174,7 +2256,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def scene_emissivity(self):
+    def scene_emissivity(self) -> float:
         """Gets/sets the global scene emissivity.
 
         Emissivity is the measure of an object's ability to emit thermal radiation.
@@ -2199,7 +2281,7 @@ class SeekCamera(object):
         return emissivity.value
 
     @scene_emissivity.setter
-    def scene_emissivity(self, emissivity):
+    def scene_emissivity(self, emissivity: float) -> None:
         if not isinstance(emissivity, (float, int)):
             raise SeekCameraInvalidParameterError
 
@@ -2208,7 +2290,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def thermography_offset(self):
+    def thermography_offset(self) -> float:
         """Gets/sets the thermography offset.
 
         The thermography offset is a constant that is applied to every pixel in the
@@ -2216,7 +2298,7 @@ class SeekCamera(object):
 
         Returns
         -------
-        int
+        float
             Active thermography offset applied to every pixel in the thermography frame.
 
         Raises
@@ -2231,7 +2313,7 @@ class SeekCamera(object):
         return offset.value
 
     @thermography_offset.setter
-    def thermography_offset(self, offset):
+    def thermography_offset(self, offset: float) -> None:
         if not isinstance(offset, (float, int)):
             raise SeekCameraInvalidParameterError
 
@@ -2240,7 +2322,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def frame_flip_horizontal(self):
+    def frame_flip_horizontal(self) -> bool:
         """Gets/sets whether the frames are flipped horizontally.
 
         The frame flip horizontal feature mirrors the frame data horizontally on every
@@ -2273,7 +2355,7 @@ class SeekCamera(object):
         return flip.value
 
     @frame_flip_horizontal.setter
-    def frame_flip_horizontal(self, flip):
+    def frame_flip_horizontal(self, flip: bool) -> None:
         _require_sdk_functions(
             "frame_flip_horizontal", "seekcamera_set_frame_flip_horizontal"
         )
@@ -2286,7 +2368,7 @@ class SeekCamera(object):
             raise error_from_status(status)
 
     @property
-    def frame_flip_vertical(self):
+    def frame_flip_vertical(self) -> bool:
         """Gets/sets whether the frames are flipped vertically.
 
         The frame flip vertical feature mirrors the frame data vertically on every
@@ -2319,7 +2401,7 @@ class SeekCamera(object):
         return flip.value
 
     @frame_flip_vertical.setter
-    def frame_flip_vertical(self, flip):
+    def frame_flip_vertical(self, flip: bool) -> None:
         _require_sdk_functions(
             "frame_flip_vertical", "seekcamera_set_frame_flip_vertical"
         )
@@ -2331,7 +2413,9 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def set_color_palette_data(self, palette, palette_data):
+    def set_color_palette_data(
+        self, palette: SeekCameraColorPalette, palette_data: SeekCameraColorPaletteData
+    ) -> None:
         """Sets the color palette data for a particular color palette.
 
         Parameters
@@ -2370,19 +2454,16 @@ class SeekCamera(object):
         for index, value in enumerate(palette_data):
             (b, g, r, a) = value
 
-            data[index] = (
-                ctypes.c_uint8(b),
-                ctypes.c_uint8(g),
-                ctypes.c_uint8(r),
-                ctypes.c_uint8(a),
-            )
+            data[index] = _clib.CSeekCameraColorPaletteDataEntry(b, g, r, a)
 
         status = _clib.cseekcamera_set_color_palette_data(self._camera, palette, data)
 
         if is_error(status):
             raise error_from_status(status)
 
-    def set_filter_state(self, filter_type, filter_state):
+    def set_filter_state(
+        self, filter_type: SeekCameraFilter, filter_state: SeekCameraFilterState
+    ) -> None:
         """Sets the state of an image processing filter.
 
         Settings are refreshed between frames.
@@ -2415,7 +2496,7 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def get_filter_state(self, filter_type):
+    def get_filter_state(self, filter_type: SeekCameraFilter) -> SeekCameraFilterState:
         """Gets the state of an image processing filter.
 
         Settings are refreshed between frames. This method can only be performed after
@@ -2505,10 +2586,10 @@ class SeekCameraFrameFormat(_SeekCameraEnum):
     COLOR_AYUV = 0x200
     COLOR_YUY2 = 0x400
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraFrameFormat({})".format(self.value)
 
 
@@ -2537,7 +2618,7 @@ class SeekCameraFrame(object):
         Gets the color YUY2 frame.
     """
 
-    def __init__(self, camera_frame=None):
+    def __init__(self, camera_frame: Optional[_clib.CSeekCameraFrame] = None) -> None:
         """Creates a SeekCameraFrame.
 
         Parameters
@@ -2557,11 +2638,11 @@ class SeekCameraFrame(object):
 
         self._camera_frame = camera_frame
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraFrame({})".format(self._camera_frame)
 
     @property
-    def corrected(self):
+    def corrected(self) -> "SeekFrame":
         """Gets the corrected frame.
 
         NOTE: The corrected format must have been specified in the capture session
@@ -2580,7 +2661,7 @@ class SeekCameraFrame(object):
         return self._get_frame_by_format(SeekCameraFrameFormat.CORRECTED)
 
     @property
-    def pre_agc(self):
+    def pre_agc(self) -> "SeekFrame":
         """Gets the pre AGC frame.
 
         NOTE: The pre AGC format must have been specified in the capture session flags.
@@ -2598,7 +2679,7 @@ class SeekCameraFrame(object):
         return self._get_frame_by_format(SeekCameraFrameFormat.PRE_AGC)
 
     @property
-    def grayscale(self):
+    def grayscale(self) -> "SeekFrame":
         """Gets the grayscale frame.
 
         NOTE: The post AGC format must have been specified in the capture session flags.
@@ -2616,7 +2697,7 @@ class SeekCameraFrame(object):
         return self._get_frame_by_format(SeekCameraFrameFormat.GRAYSCALE)
 
     @property
-    def thermography_float(self):
+    def thermography_float(self) -> "SeekFrame":
         """Gets the thermography floating point frame.
 
         NOTE: The thermography float format must have been specified in the capture
@@ -2635,7 +2716,7 @@ class SeekCameraFrame(object):
         return self._get_frame_by_format(SeekCameraFrameFormat.THERMOGRAPHY_FLOAT)
 
     @property
-    def thermography_fixed_10_6(self):
+    def thermography_fixed_10_6(self) -> "SeekFrame":
         """Gets the thermography U10.6 fixed point frame.
 
         NOTE: The thermography U10.6 fixed point format must have been specified in the
@@ -2654,7 +2735,7 @@ class SeekCameraFrame(object):
         return self._get_frame_by_format(SeekCameraFrameFormat.THERMOGRAPHY_FIXED_10_6)
 
     @property
-    def color_argb8888(self):
+    def color_argb8888(self) -> "SeekFrame":
         """Gets the color ARGB8888 frame.
 
         NOTE: The color ARGB8888 format must have been specified in the capture session
@@ -2673,7 +2754,7 @@ class SeekCameraFrame(object):
         return self._get_frame_by_format(SeekCameraFrameFormat.COLOR_ARGB8888)
 
     @property
-    def color_rgb565(self):
+    def color_rgb565(self) -> "SeekFrame":
         """Gets the color RGB565 frame.
 
         NOTE: The color RGB565 format must have been specified in the capture session
@@ -2692,7 +2773,7 @@ class SeekCameraFrame(object):
         return self._get_frame_by_format(SeekCameraFrameFormat.COLOR_RGB565)
 
     @property
-    def color_ayuv(self):
+    def color_ayuv(self) -> "SeekFrame":
         """Gets the AYUV frame.
 
         NOTE: The color AYUV format must have been specified in the capture session
@@ -2711,7 +2792,7 @@ class SeekCameraFrame(object):
         return self._get_frame_by_format(SeekCameraFrameFormat.COLOR_AYUV)
 
     @property
-    def color_yuy2(self):
+    def color_yuy2(self) -> "SeekFrame":
         """Gets the color YUY2 frame.
 
         NOTE: The color YUY2 format must have been specified in the capture session
@@ -2729,7 +2810,7 @@ class SeekCameraFrame(object):
         """
         return self._get_frame_by_format(SeekCameraFrameFormat.COLOR_YUY2)
 
-    def _get_frame_by_format(self, fmt):
+    def _get_frame_by_format(self, fmt: SeekCameraFrameFormat) -> "SeekFrame":
         if not isinstance(fmt, SeekCameraFrameFormat):
             raise SeekCameraInvalidParameterError
 
@@ -2742,7 +2823,7 @@ class SeekCameraFrame(object):
 
         return SeekFrame(frame, fmt)
 
-    def lock(self):
+    def lock(self) -> None:
         """Locks a camera frame for exclusive access to the underlying frame data.
 
         Notes
@@ -2761,7 +2842,7 @@ class SeekCameraFrame(object):
         if is_error(status):
             raise error_from_status(status)
 
-    def unlock(self):
+    def unlock(self) -> None:
         """Unblocks a camera frame that was previously locked.
 
         Notes
@@ -2851,7 +2932,7 @@ class SeekCameraFrameHeader(object):
         State of the flat scene correction filter.
     """
 
-    def __init__(self, header=None):
+    def __init__(self, header: Optional[_clib.CSeekCameraFrameHeader] = None) -> None:
         """Creates a new SeekCameraFrameHeader.
 
         Parameters
@@ -2872,11 +2953,11 @@ class SeekCameraFrameHeader(object):
 
         self._header = header
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraFrameHeader({})".format(self._header)
 
     @property
-    def sentinel(self):
+    def sentinel(self) -> int:
         """Gets the header sentinel.
 
         Returns
@@ -2887,7 +2968,7 @@ class SeekCameraFrameHeader(object):
         return self._header.sentinel
 
     @property
-    def version(self):
+    def version(self) -> int:
         """Gets the version of the frame header.
 
         Returns
@@ -2898,7 +2979,7 @@ class SeekCameraFrameHeader(object):
         return self._header.version
 
     @property
-    def frame_type(self):
+    def frame_type(self) -> SeekCameraFrameFormat:
         """Gets the enumerated frame type.
 
         Returns
@@ -2909,7 +2990,7 @@ class SeekCameraFrameHeader(object):
         return SeekCameraFrameFormat(self._header.type)
 
     @property
-    def width(self):
+    def width(self) -> int:
         """Gets the number of pixels in the horizontal dimension..
 
         Returns
@@ -2920,7 +3001,7 @@ class SeekCameraFrameHeader(object):
         return self._header.width
 
     @property
-    def height(self):
+    def height(self) -> int:
         """Gets the number of pixels in the vertical dimension.
 
         Returns
@@ -2931,7 +3012,7 @@ class SeekCameraFrameHeader(object):
         return self._header.height
 
     @property
-    def channels(self):
+    def channels(self) -> int:
         """Gets the number of image channels (e.g. 3 for RGB).
 
         Returns
@@ -2942,7 +3023,7 @@ class SeekCameraFrameHeader(object):
         return self._header.channels
 
     @property
-    def pixel_depth(self):
+    def pixel_depth(self) -> int:
         """Gets the number of bits per pixel.
 
         Returns
@@ -2953,7 +3034,7 @@ class SeekCameraFrameHeader(object):
         return self._header.pixel_depth
 
     @property
-    def pixel_padding(self):
+    def pixel_padding(self) -> int:
         """Gets the number of padding bits per pixel.
 
         Returns
@@ -2964,7 +3045,7 @@ class SeekCameraFrameHeader(object):
         return self._header.pixel_padding
 
     @property
-    def line_stride(self):
+    def line_stride(self) -> int:
         """Gets the number of bytes per line (i.e. row).
 
         Returns
@@ -2975,7 +3056,7 @@ class SeekCameraFrameHeader(object):
         return self._header.line_stride
 
     @property
-    def line_padding(self):
+    def line_padding(self) -> int:
         """Gets the number of padding bytes per line (i.e. row).
 
         Returns
@@ -2986,7 +3067,7 @@ class SeekCameraFrameHeader(object):
         return self._header.line_padding
 
     @property
-    def header_size(self):
+    def header_size(self) -> int:
         """Gets the number of bytes in the header including line padding.
 
         Returns
@@ -2997,7 +3078,7 @@ class SeekCameraFrameHeader(object):
         return self._header.header_size
 
     @property
-    def timestamp_utc_ns(self):
+    def timestamp_utc_ns(self) -> int:
         """Gets the UTC timestamp in nanosecond resolution.
 
         Returns
@@ -3008,7 +3089,7 @@ class SeekCameraFrameHeader(object):
         return self._header.timestamp_utc_ns
 
     @property
-    def chipid(self):
+    def chipid(self) -> str:
         """Gets the CID of the camera.
 
         Returns
@@ -3019,7 +3100,7 @@ class SeekCameraFrameHeader(object):
         return _id_from_sdk(self._header.chipid)
 
     @property
-    def serial_number(self):
+    def serial_number(self) -> str:
         """Gets the SN of the camera.
 
         Returns
@@ -3030,7 +3111,7 @@ class SeekCameraFrameHeader(object):
         return _id_from_sdk(self._header.serial_number)
 
     @property
-    def core_part_number(self):
+    def core_part_number(self) -> str:
         """Gets the CPN of the camera.
 
         Returns
@@ -3041,7 +3122,7 @@ class SeekCameraFrameHeader(object):
         return _id_from_sdk(self._header.core_part_number)
 
     @property
-    def firmware_version(self):
+    def firmware_version(self) -> SeekCameraFirmwareVersion:
         """Gets the firmware version of the camera.
 
         Returns
@@ -3057,7 +3138,7 @@ class SeekCameraFrameHeader(object):
         )
 
     @property
-    def io_type(self):
+    def io_type(self) -> SeekCameraIOType:
         """Gets the IO type of the camera.
 
         Returns
@@ -3069,7 +3150,7 @@ class SeekCameraFrameHeader(object):
         return SeekCameraIOType(self._header.io_type)
 
     @property
-    def fpa_frame_count(self):
+    def fpa_frame_count(self) -> int:
         """Gets the index of the frame as seen by the FPA.
 
         Returns
@@ -3080,7 +3161,7 @@ class SeekCameraFrameHeader(object):
         return self._header.fpa_frame_count
 
     @property
-    def fpa_diode_count(self):
+    def fpa_diode_count(self) -> int:
         """Gets the uncalibrated sampling of the FPA temperature diode voltage.
 
         Returns
@@ -3091,7 +3172,7 @@ class SeekCameraFrameHeader(object):
         return self._header.fpa_diode_count
 
     @property
-    def environment_temperature(self):
+    def environment_temperature(self) -> float:
         """Gets the estimated temperature based on the FPA in degrees Celsius.
 
         Returns
@@ -3102,7 +3183,7 @@ class SeekCameraFrameHeader(object):
         return self._header.environment_temperature
 
     @property
-    def thermography_min(self):
+    def thermography_min(self) -> Tuple[int, int, float]:
         """Gets the coordinates and value of the min thermography pixel.
 
         Returns
@@ -3117,7 +3198,7 @@ class SeekCameraFrameHeader(object):
         return x, y, value
 
     @property
-    def thermography_max(self):
+    def thermography_max(self) -> Tuple[int, int, float]:
         """Gets the coordinates and value of the max thermography pixel.
 
         Returns
@@ -3132,7 +3213,7 @@ class SeekCameraFrameHeader(object):
         return x, y, value
 
     @property
-    def thermography_spot(self):
+    def thermography_spot(self) -> Tuple[int, int, float]:
         """Gets the coordinates and value of the spot thermography pixel.
 
         Returns
@@ -3147,7 +3228,7 @@ class SeekCameraFrameHeader(object):
         return x, y, value
 
     @property
-    def agc_mode(self):
+    def agc_mode(self) -> SeekCameraAGCMode:
         """Gets the AGC mode used to process the image.
 
         Returns
@@ -3158,7 +3239,7 @@ class SeekCameraFrameHeader(object):
         return SeekCameraAGCMode(self._header.agc_mode)
 
     @property
-    def histeq_agc_num_bins(self):
+    def histeq_agc_num_bins(self) -> int:
         """Gets the number of bins in the HistEQ AGC histogram.
 
         Returns
@@ -3169,7 +3250,7 @@ class SeekCameraFrameHeader(object):
         return self._header.histeq_agc_num_bins
 
     @property
-    def histeq_agc_bin_width(self):
+    def histeq_agc_bin_width(self) -> int:
         """Gets the number of counts per bin in the HistEQ AGC histogram.
 
         Returns
@@ -3180,7 +3261,7 @@ class SeekCameraFrameHeader(object):
         return self._header.histeq_agc_bin_width
 
     @property
-    def histeq_agc_gain_limit_factor(self):
+    def histeq_agc_gain_limit_factor(self) -> float:
         """Gets the multiplier of the HistEQ gain limit.
 
         Returns
@@ -3191,7 +3272,7 @@ class SeekCameraFrameHeader(object):
         return self._header.histeq_agc_gain_limit_factor
 
     @property
-    def linear_agc_min(self):
+    def linear_agc_min(self) -> float:
         """Gets the minimum count value in the frame when using Linear AGC.
 
         Returns
@@ -3202,7 +3283,7 @@ class SeekCameraFrameHeader(object):
         return self._header.linear_agc_min
 
     @property
-    def linear_agc_max(self):
+    def linear_agc_max(self) -> float:
         """Gets the maximum count value in the frame when using Linear AGC.
 
         Returns
@@ -3213,7 +3294,7 @@ class SeekCameraFrameHeader(object):
         return self._header.linear_agc_max
 
     @property
-    def gradient_correction_filter_state(self):
+    def gradient_correction_filter_state(self) -> SeekCameraFilterState:
         """Gets the state of the gradient correction filter.
 
         Returns
@@ -3224,7 +3305,7 @@ class SeekCameraFrameHeader(object):
         return SeekCameraFilterState(self._header.gradient_correction_filter_state)
 
     @property
-    def flat_scene_correction_filter_state(self):
+    def flat_scene_correction_filter_state(self) -> SeekCameraFilterState:
         """Gets the state of the flat scene correction filter.
 
         Returns
@@ -3266,7 +3347,11 @@ class SeekFrame:
         Gets the frame header.
     """
 
-    def __init__(self, frame=None, fmt=None):
+    def __init__(
+        self,
+        frame: Optional[_clib.CSeekFrame] = None,
+        fmt: Optional[SeekCameraFrameFormat] = None,
+    ) -> None:
         """Creates a new SeekFrame.
 
         Parameters
@@ -3293,11 +3378,11 @@ class SeekFrame:
         self._frame = frame
         self.format = fmt
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekFrame({}, {})".format(self._frame, self.format)
 
     @property
-    def width(self):
+    def width(self) -> int:
         """Gets the width of the frame in image coordinates.
 
         Returns
@@ -3309,7 +3394,7 @@ class SeekFrame:
         return _clib.cseekframe_get_width(self._frame)
 
     @property
-    def height(self):
+    def height(self) -> int:
         """Gets the height of the frame in image coordinates.
 
         Returns
@@ -3321,7 +3406,7 @@ class SeekFrame:
         return _clib.cseekframe_get_height(self._frame)
 
     @property
-    def channels(self):
+    def channels(self) -> int:
         """Gets the number of image channels of the frame.
 
         Channels are stored contiguously.
@@ -3335,7 +3420,7 @@ class SeekFrame:
         return _clib.cseekframe_get_channels(self._frame)
 
     @property
-    def pixel_depth(self):
+    def pixel_depth(self) -> int:
         """Gets the pixel depth of the frame in bits.
 
         Pixel depth refers to the non-padding bit depth of ech pixel.
@@ -3349,7 +3434,7 @@ class SeekFrame:
         return _clib.cseekframe_get_pixel_depth(self._frame)
 
     @property
-    def pixel_padding(self):
+    def pixel_padding(self) -> int:
         """Gets the pixel padding of the frame in bits.
 
         Pixel padding refers to padding stored between pixels.
@@ -3363,7 +3448,7 @@ class SeekFrame:
         return _clib.cseekframe_get_pixel_padding(self._frame)
 
     @property
-    def line_stride(self):
+    def line_stride(self) -> int:
         """Gets the line stride of the frame in bytes.
 
         Line stride refers to the total width of each image line/row. It includes line
@@ -3378,7 +3463,7 @@ class SeekFrame:
         return _clib.cseekframe_get_line_stride(self._frame)
 
     @property
-    def line_padding(self):
+    def line_padding(self) -> int:
         """Gets the line padding of the frame in bytes.
 
         Line padding refers to padding stored at the end of each line/row.
@@ -3392,7 +3477,7 @@ class SeekFrame:
         return _clib.cseekframe_get_line_padding(self._frame)
 
     @property
-    def data_size(self):
+    def data_size(self) -> int:
         """Gets the total size of the frame pixel data in bytes.
 
         Returns
@@ -3404,7 +3489,7 @@ class SeekFrame:
         return _clib.cseekframe_get_data_size(self._frame)
 
     @property
-    def data(self):
+    def data(self) -> Optional[np.ndarray]:
         """Gets the pixel data of the frame.
 
         The array is a view of memory that belongs to the SDK, not a copy. It is only
@@ -3448,7 +3533,7 @@ class SeekFrame:
         return None
 
     @property
-    def is_empty(self):
+    def is_empty(self) -> bool:
         """Checks if the frame does not contain any data.
 
         Returns
@@ -3460,7 +3545,7 @@ class SeekFrame:
         return _clib.cseekframe_is_empty(self._frame)
 
     @property
-    def header_size(self):
+    def header_size(self) -> int:
         """Gets the total size of the frame header in bytes.
 
         Returns
@@ -3472,7 +3557,7 @@ class SeekFrame:
         return _clib.cseekframe_get_header_size(self._frame)
 
     @property
-    def header(self):
+    def header(self) -> Optional[SeekCameraFrameHeader]:
         """Gets the frame header.
 
         The header is a copy, so it stays valid after the frame available callback

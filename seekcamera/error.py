@@ -15,10 +15,12 @@
 # limitations under the License.
 
 
+from typing import Any, Optional
+
 from seekcamera import _clib
 
 
-def _status_message(status):
+def _status_message(status: int) -> str:
     """Describes a status code of the C API.
 
     Parameters
@@ -52,9 +54,9 @@ class SeekCameraError(Exception):
         SeekCameraError that was not made from a status code.
     """
 
-    status = None
+    status = None  # type: Optional[int]
 
-    def __init__(self, *args):
+    def __init__(self, *args: Any) -> None:
         if not args and self.status is not None:
             args = (_status_message(self.status),)
 
@@ -235,7 +237,7 @@ class SeekCameraNotPairedError(SeekCameraError):
     status = -1001
 
 
-def is_error(status):
+def is_error(status: int) -> bool:
     """Checks if the input status code is an error or not.
 
     Parameters
@@ -251,7 +253,7 @@ def is_error(status):
     return status != 0
 
 
-def error_from_status(status):
+def error_from_status(status: int) -> SeekCameraError:
     """Makes an instance of the SeekCamera error class for a status code.
 
     The error carries the status code and describes itself with the text that the SDK

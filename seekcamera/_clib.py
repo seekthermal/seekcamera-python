@@ -136,7 +136,7 @@ def _load_library():
         raise RuntimeError("Failed to load %s from %s: %s" % (lib, source, e)) from e
 
 
-def configure_dll():
+def configure_dll() -> None:
     """Loads the SDK library and declares its functions.
 
     Does nothing if the library is already loaded.
@@ -895,7 +895,7 @@ class CSeekCameraFirmwareVersion(ctypes.Structure):
     ]
 
 
-def has_function(name):
+def has_function(name: str) -> bool:
     """Checks if the loaded SDK library exports a function.
 
     Some functions exist only in some SDK versions: SDK 5 removed the thermography
@@ -904,7 +904,7 @@ def has_function(name):
     return _cdll is not None and hasattr(_cdll, name)
 
 
-def runtime_version_string():
+def runtime_version_string() -> str:
     """Version of the loaded SDK library as "MAJOR.MINOR.PATCH"."""
     if _cdll is None:
         return "(not loaded)"

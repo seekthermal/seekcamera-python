@@ -33,6 +33,7 @@ setuptools.setup(
     license="Apache License 2.0",
     license_files=["LICENSE"],
     packages=setuptools.find_packages(),
+    package_data={"seekcamera": ["py.typed"]},
     classifiers=[
         "Programming Language :: Python :: 3",
         "Operating System :: OS Independent",
