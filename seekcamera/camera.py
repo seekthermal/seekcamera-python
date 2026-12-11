@@ -779,7 +779,11 @@ class SeekCameraManager(object):
         ----------
         callback: callable
             User-defined callback function. The callback function will be called every
-            time a connect, disconnect, or event occurrs.
+            time a connect, disconnect, or event occurrs. It is called as
+            ``callback(camera, event_type, event_status, user_data)``. For an event of
+            type ``SeekCameraManagerEvent.ERROR`` the event status is an instance of
+            ``SeekCameraError`` with the status code of the SDK in its ``status``
+            attribute; for the other events it is None.
         user_data: Optional
             Optional user-defined data which is provided to the callback.
 

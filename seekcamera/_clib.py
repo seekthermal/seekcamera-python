@@ -962,6 +962,10 @@ def cseekcamera_manager_get_event_str(event):
 
 
 def cseekcamera_error_get_str(status):
+    # Errors can be made before the SDK library is loaded.
+    if _cdll is None:
+        return None
+
     return _cdll.seekcamera_error_get_str(status)
 
 
