@@ -281,13 +281,12 @@ class SeekCameraColorPaletteData(object):
         data: Optional[Iterable[Tuple[int, int, int, int]]]
             Collection of tuples that specify the color values for the color palette.
             It should have length 256; the tuples should be specified in (b, g, r, a)
-            order.
+            order. The values are copied.
         """
         if data is None:
             data = [(0, 0, 0, 0)] * 256
 
-        self._data = data
-        self._data_iter = 0
+        self._data = list(data)
 
     def __repr__(self):
         return "SeekCameraColorPaletteData({})".format(self._data)
@@ -297,31 +296,10 @@ class SeekCameraColorPaletteData(object):
 
         Returns
         -------
-        SeekCameraColorPaletteData
-            Reference to the color palette data object to iterate.
+        Iterator[Tuple[int, int, int, int]]
+            New iterator over the color values in (b, g, r, a) order.
         """
-        self._data_iter = 0
-        return self
-
-    def __next__(self):
-        """Gets the next color value in the current iteration.
-
-        Returns
-        -------
-        Tuple[int, int, int, int]
-            The next color palette value in (b, g, r, a) order.
-
-        Raises
-        ------
-        StopIteration
-            If at the end of the collection.
-        """
-        if self._data_iter >= len(self):
-            raise StopIteration
-
-        result = self._data[self._data_iter]
-        self._data_iter += 1
-        return result
+        return iter(self._data)
 
     def __getitem__(self, key):
         """Gets an color value or slice of color values.
@@ -2369,6 +2347,7 @@ class SeekCamera(object):
         SeekCameraInvalidParameterError
             1) If the palette is not of type SeekCameraColorPalette.
             2) If the plaette data is not of type SeekCameraColorPaletteData.
+            3) If the palette data does not have 256 color values.
         SeekCameraError
             If an error occurs.
         """
@@ -2377,6 +2356,14 @@ class SeekCamera(object):
 
         if not isinstance(palette_data, SeekCameraColorPaletteData):
             raise SeekCameraInvalidParameterError
+
+        # The SDK reads 256 entries.
+        if len(palette_data) != 256:
+            raise SeekCameraInvalidParameterError(
+                "The color palette data must have 256 color values, not {}".format(
+                    len(palette_data)
+                )
+            )
 
         data = (_clib.CSeekCameraColorPaletteDataEntry * len(palette_data))()
 
