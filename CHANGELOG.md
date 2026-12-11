@@ -12,6 +12,17 @@ Highlights
 * New APIs to wrap the frame flip APIs added to the C SDK 5.X (`frame_flip_horizontal`, `frame_flip_vertical`)
 * APIs that the loaded SDK does not have raise `SeekCameraNotSupportedError`: `thermography_window` with the SDK 5.X, which removed it, and the frame flip APIs with the SDK 4.X
 * The examples pair a camera that connects with the event `READY_TO_PAIR`, then use it like a connected camera
+* New enumerated values of the SDK 5.X: `SeekCameraPipelineMode.EAGLE`, `SeekCameraAGCMode.LEGACY_HISTEQ`, `SeekCameraIOType.VIDEO`
+* Bug fix for values of the SDK that the enumerated types do not know: they become a member named `UNKNOWN_<value>` instead of raising `ValueError`, as `pipeline_mode` did for every Eagle core
+* Bug fix for the chip ID, serial number and core part number: bytes that are not text no longer raise, and a field with control characters gives an empty string (the serial number of an Eagle core with the SDK 5.1.0)
+* Bug fix for comparing cameras: `SeekCamera` objects compare by their SDK handle, can be compared with other objects such as `None`, and are hashable
+* Bug fix for the camera list of the manager, which kept a disconnected camera if the event callback raised
+* Bug fix for the size of the frame header, which was one byte larger than the header of the SDK
+* Removed `SeekCameraFrameHeader.sharpen_correction_filter_state`: the SDK does not store this state in the frame header, so it always returned `DISABLED`; use `SeekCamera.get_filter_state`
+* `SeekFrame.header` returns a copy, so that a header can be kept after the frame callback has returned; `SeekFrame.data` is still a view of SDK memory that is only valid inside the callback
+* Bug fix for the OpenCV examples, which used frame data after the frame callback had returned
+* Bug fix for the callback types, which were declared as returning a pointer although the callbacks of the SDK return nothing
+* Pillow is listed in the requirements of the examples
 
 # v1.3.0
 
