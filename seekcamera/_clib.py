@@ -1505,51 +1505,6 @@ def cseekcamera_set_frame_flip_vertical(camera, flip):
     return _cdll.seekcamera_set_frame_flip_vertical(camera.pointer, ctypes.c_bool(flip))
 
 
-def cseekcamera_get_gradient_correction_filter_enable(camera):
-    enable = ctypes.c_bool()
-    status = _cdll.seekcamera_get_gradient_correction_filter_enable(
-        camera.pointer, ctypes.byref(enable)
-    )
-
-    return enable, status
-
-
-def cseekcamera_set_gradient_correction_filter_enable(camera, enable):
-    return _cdll.seekcamera_set_gradient_correction_filter_enable(
-        camera.pointer, ctypes.c_bool(enable)
-    )
-
-
-def cseekcamera_get_flat_scene_correction_filter_enable(camera):
-    enable = ctypes.c_bool()
-    status = _cdll.seekcamera_get_flat_scene_correction_filter_enable(
-        camera.pointer, ctypes.byref(enable)
-    )
-
-    return enable, status
-
-
-def cseekcamera_set_flat_scene_correction_filter_enable(camera, enable):
-    return _cdll.seekcamera_set_flat_scene_correction_filter_enable(
-        camera.pointer, ctypes.c_bool(enable)
-    )
-
-
-def cseekcamera_get_sharpen_correction_filter_enable(camera):
-    enable = ctypes.c_bool()
-    status = _cdll.seekcamera_get_sharpen_correction_filter_enable(
-        camera.pointer, ctypes.byref(enable)
-    )
-
-    return enable, status
-
-
-def cseekcamera_set_sharpen_correction_filter_enable(camera, enable):
-    return _cdll.seekcamera_set_sharpen_correction_filter_enable(
-        camera.pointer, ctypes.c_bool(enable)
-    )
-
-
 def cseekcamera_set_filter_state(camera, filter_type, filter_state):
     return _cdll.seekcamera_set_filter_state(
         camera.pointer, ctypes.c_int32(filter_type), ctypes.c_int32(filter_state)
