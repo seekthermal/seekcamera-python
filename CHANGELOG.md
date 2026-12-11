@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## v1.4.0
+
+Release of the Python language bindings for the Seek Thermal SDK 4.X and 5.X.
+
+Not yet released.
+
+Highlights
+* Support for the Seek Thermal SDK 5.X and Eagle cores; the SDK 4.X is still supported
+* Bug fix for the SDK runtime version check, which compared the major, minor and patch numbers one by one and rejected the SDK 5.1.0
+* New APIs to wrap the frame flip APIs added to the C SDK 5.X (`frame_flip_horizontal`, `frame_flip_vertical`)
+* APIs that the loaded SDK does not have raise `SeekCameraNotSupportedError`: `thermography_window` with the SDK 5.X, which removed it, and the frame flip APIs with the SDK 4.X
+* The examples pair a camera that connects with the event `READY_TO_PAIR`, then use it like a connected camera
+
 # v1.3.0
 
 Fourth stable release of the Python language bindings for the Seek Thermal SDK 4.X.
