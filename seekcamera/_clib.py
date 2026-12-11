@@ -888,9 +888,15 @@ class CSeekCamera(object):
         self.frame_available_callback_cdll = ctypes.CFUNCTYPE(None)
 
     def __eq__(self, other):
-        this_cid, _ = cseekcamera_get_chipid(self)
-        other_cid, _ = cseekcamera_get_chipid(other)
-        return this_cid.value.decode("utf-8") == other_cid.value.decode("utf-8")
+        # Two wrappers are equal if they refer to the same SDK camera. Every manager
+        # event creates a new wrapper for the camera it is about.
+        if not isinstance(other, CSeekCamera):
+            return NotImplemented
+
+        return self.pointer.value == other.pointer.value
+
+    def __hash__(self):
+        return hash(self.pointer.value)
 
 
 class CSeekCameraFrame(object):

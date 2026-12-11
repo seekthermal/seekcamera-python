@@ -877,7 +877,18 @@ class SeekCamera(object):
         self._frame_available_callback_ctypes = None
 
     def __eq__(self, other):
+        """Checks if two objects refer to the same camera of the SDK.
+
+        Every manager event passes a new SeekCamera object for the camera it is about.
+        These objects are equal, and equal to the one passed on connect.
+        """
+        if not isinstance(other, SeekCamera):
+            return NotImplemented
+
         return self._camera == other._camera
+
+    def __hash__(self):
+        return hash(self._camera)
 
     def __repr__(self):
         return "SeekCamera({})".format(self._camera)
