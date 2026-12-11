@@ -39,77 +39,137 @@ _SEEKCAMERA_MANAGER_EVENT_CALLBACK_T = ctypes.CFUNCTYPE(
 )
 
 
+# Oldest version of the SDK library that the bindings support.
+_MIN_RUNTIME_VERSION = (4, 2, 0)
+
+# Directory in which the installer of the SDK for Windows puts the SDK versions.
+_WINDOWS_SDK_DIR = os.path.join(
+    "C:\\", "Program Files", "Seek Thermal", "Seek Thermal SDK"
+)
+
+
+def _installed_windows_library(lib):
+    """Finds the library of the newest SDK version that is installed on Windows.
+
+    Parameters
+    ----------
+    lib: str
+        File name of the SDK library.
+
+    Returns
+    -------
+    str
+        Path of the SDK library.
+
+    Raises
+    ------
+    RuntimeError
+        If no SDK version that the bindings support is installed.
+    """
+    hint = (
+        "Install the Seek Thermal SDK or set the environment variable "
+        "SEEKTHERMAL_LIB_DIR to the directory that contains %s" % lib
+    )
+
+    try:
+        names = [d.name for d in os.scandir(_WINDOWS_SDK_DIR) if d.is_dir()]
+    except OSError as e:
+        raise RuntimeError(
+            "Failed to locate an installed SDK in %s. %s" % (_WINDOWS_SDK_DIR, hint)
+        ) from e
+
+    # Compare the versions as numbers: 4.10.0 is newer than 4.9.0.
+    versions = []
+    for name in names:
+        parts = name.split(".")
+        if len(parts) == 3:
+            try:
+                versions.append((tuple(int(part) for part in parts), name))
+            except ValueError:
+                pass
+
+    versions = [v for v in versions if v[0] >= _MIN_RUNTIME_VERSION]
+    if not versions:
+        raise RuntimeError(
+            "Failed to locate suitable installed SDK version in %s (minimum: %i.%i.%i). %s"
+            % ((_WINDOWS_SDK_DIR,) + _MIN_RUNTIME_VERSION + (hint,))
+        )
+
+    return os.path.join(_WINDOWS_SDK_DIR, max(versions)[1], "x64-windows", "lib", lib)
+
+
+def _load_library():
+    """Loads the SDK library.
+
+    The library is loaded from the directory in the environment variable
+    SEEKTHERMAL_LIB_DIR if it is set. Otherwise it is loaded from the newest installed
+    SDK version on Windows and from the default system paths elsewhere.
+
+    Returns
+    -------
+    ctypes.CDLL
+        Handle of the SDK library.
+
+    Raises
+    ------
+    RuntimeError
+        If the library is not found or cannot be loaded.
+    """
+    lib = "seekcamera.dll" if os.name == "nt" else "libseekcamera.so"
+
+    if "SEEKTHERMAL_LIB_DIR" in os.environ:
+        path = os.path.join(os.environ["SEEKTHERMAL_LIB_DIR"], lib)
+        source = "%s (SEEKTHERMAL_LIB_DIR)" % path
+    elif os.name == "nt":
+        path = _installed_windows_library(lib)
+        source = path
+    else:
+        path = lib
+        source = (
+            "default system paths. Set the environment variable SEEKTHERMAL_LIB_DIR "
+            "to the directory that contains it"
+        )
+
+    try:
+        return ctypes.CDLL(path)
+    except OSError as e:
+        raise RuntimeError("Failed to load %s from %s: %s" % (lib, source, e)) from e
+
+
 def configure_dll():
+    """Loads the SDK library and declares its functions.
+
+    Does nothing if the library is already loaded.
+
+    Raises
+    ------
+    RuntimeError
+        If the library cannot be loaded, is older than the bindings support, or lacks
+        a function that the bindings need.
+    """
     global _cdll
 
     if _cdll is not None:
         return
 
-    min_runtime_version_major = 4
-    min_runtime_version_minor = 2
-    min_runtime_version_patch = 0
+    _cdll = _load_library()
 
-    if os.name == "nt":
-        lib = "seekcamera.dll"
+    # Keep the handle only if the library could be configured as a whole. Otherwise
+    # the next call would take a library without declared functions for a loaded one.
+    try:
+        _configure_library()
+    except AttributeError as e:
+        _cdll = None
+        raise RuntimeError(
+            "The loaded library is not a Seek Thermal SDK that the bindings support: %s"
+            % e
+        ) from e
+    except Exception:
+        _cdll = None
+        raise
 
-        if "SEEKTHERMAL_LIB_DIR" in os.environ:
-            path = os.path.join(os.environ["SEEKTHERMAL_LIB_DIR"], lib)
-            try:
-                _cdll = ctypes.CDLL(path)
-            except Exception:
-                raise RuntimeError("Failed to load %s from %s" % (lib, path))
-        else:
-            basedir = os.path.join(
-                "C:\\", "Program Files", "Seek Thermal", "Seek Thermal SDK"
-            )
 
-            versions = []
-            subdirs = [d for d in os.scandir(basedir) if d.is_dir()]
-            for d in subdirs:
-                parts = d.name.split(".")
-                if len(parts) == 3:
-                    try:
-                        major = int(parts[0])
-                        minor = int(parts[1])
-                        patch = int(parts[2])
-                    except ValueError:
-                        pass
-                    else:
-                        versions.append("%i.%i.%i" % (major, minor, patch))
-
-            versions.sort()
-            version = versions[-1]
-
-            min_runtime_version = "%i.%i.%i" % (
-                min_runtime_version_major,
-                min_runtime_version_minor,
-                min_runtime_version_patch,
-            )
-
-            if version < min_runtime_version:
-                raise RuntimeError("Failed to locate suitable installed SDK version")
-
-            path = os.path.join(basedir, version, "x64-windows", "lib", lib)
-
-            try:
-                _cdll = ctypes.CDLL(path)
-            except Exception:
-                raise RuntimeError("Failed to load %s from %s" % (lib, path))
-    else:
-        lib = "libseekcamera.so"
-
-        if "SEEKTHERMAL_LIB_DIR" in os.environ:
-            path = os.path.join(os.environ["SEEKTHERMAL_LIB_DIR"], lib)
-            try:
-                _cdll = ctypes.CDLL(path)
-            except Exception:
-                raise RuntimeError("Failed to import %s from %s" % (lib, path))
-        else:
-            try:
-                _cdll = ctypes.CDLL(lib)
-            except Exception:
-                raise RuntimeError("Failed to load %s from default system paths" % lib)
-
+def _configure_library():
     # seekcamera_version_get_major
     _cdll.seekcamera_version_get_major.restype = ctypes.c_uint32
     _cdll.seekcamera_version_get_major.argtypes = []
@@ -138,16 +198,10 @@ def configure_dll():
         cseekcamera_version_get_patch(),
     )
 
-    min_runtime_version = (
-        min_runtime_version_major,
-        min_runtime_version_minor,
-        min_runtime_version_patch,
-    )
-
-    if runtime_version < min_runtime_version:
+    if runtime_version < _MIN_RUNTIME_VERSION:
         raise RuntimeError(
             "Library runtime version is insufficient (minimum: %i.%i.%i, got: %i.%i.%i)"
-            % (min_runtime_version + runtime_version)
+            % (_MIN_RUNTIME_VERSION + runtime_version)
         )
 
     # seekcamera_manager_create
