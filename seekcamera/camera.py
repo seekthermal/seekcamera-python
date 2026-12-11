@@ -15,6 +15,7 @@
 # limitations under the License.
 
 import ctypes
+import unicodedata
 from enum import IntEnum
 
 import numpy as np
@@ -48,7 +49,56 @@ def _require_sdk_functions(feature, *names):
             )
 
 
-class SeekCameraManagerEvent(IntEnum):
+class _SeekCameraEnum(IntEnum):
+    """Base of the enumerated types whose values the SDK returns.
+
+    A newer SDK can return a value that an enumerated type does not know. It then
+    becomes a member named ``UNKNOWN_<value>`` that compares equal to the integer,
+    instead of a ``ValueError`` in the middle of a getter or a callback. Such a member
+    is not listed when iterating over the enumerated type.
+    """
+
+    @classmethod
+    def _missing_(cls, value):
+        if not isinstance(value, int):
+            return None
+
+        member = int.__new__(cls, value)
+        member._name_ = "UNKNOWN_{}".format(value)
+        member._value_ = value
+        return member
+
+
+def _id_from_sdk(raw):
+    """Converts an identifier that the SDK returned as bytes to a string.
+
+    The SDK fills the identifiers with ASCII. Text that is not valid UTF-8 is cut off
+    at the first invalid byte. A field that contains a control character holds no
+    identifier and gives an empty string: with the SDK 5.1 an Eagle core returns the
+    byte ``0x0f`` as its serial number.
+
+    Parameters
+    ----------
+    raw: bytes
+        Identifier returned by the SDK, without the terminating NUL.
+
+    Returns
+    -------
+    str
+        Identifier, or an empty string if the camera provides none.
+    """
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as e:
+        text = raw[: e.start].decode("utf-8")
+
+    if any(unicodedata.category(c) == "Cc" for c in text):
+        return ""
+
+    return text
+
+
+class SeekCameraManagerEvent(_SeekCameraEnum):
     """Types of events used by the camera manager.
 
     Attributes
@@ -75,7 +125,7 @@ class SeekCameraManagerEvent(IntEnum):
         return "SeekCameraManagerEvent({})".format(self.value)
 
 
-class SeekCameraIOType(IntEnum):
+class SeekCameraIOType(_SeekCameraEnum):
     """Types of IO protocols used by the cameras.
 
     Attributes
@@ -84,10 +134,13 @@ class SeekCameraIOType(IntEnum):
         IO type case for USB cameras.
     SPI: int
         IO type case for SPI cameras.
+    VIDEO: int
+        IO type case for video cameras. It exists since the SDK 5.
     """
 
     USB = 0x01
     SPI = 0x02
+    VIDEO = 0x04
 
     def __str__(self):
         return self.name
@@ -126,7 +179,7 @@ class SeekCameraFirmwareVersion(object):
         )
 
 
-class SeekCameraAppResourcesRegion(IntEnum):
+class SeekCameraAppResourcesRegion(_SeekCameraEnum):
     """Types of app resource regions.
 
     App resource regions are memory regions on the device that are reserved for
@@ -153,7 +206,7 @@ class SeekCameraAppResourcesRegion(IntEnum):
         return "SeekCameraAppResourcesRegion({})".format(self.value)
 
 
-class SeekCameraColorPalette(IntEnum):
+class SeekCameraColorPalette(_SeekCameraEnum):
     """Types of display color palettes.
 
     Attributes
@@ -314,7 +367,7 @@ class SeekCameraColorPaletteData(object):
         return len(self._data)
 
 
-class SeekCameraAGCMode(IntEnum):
+class SeekCameraAGCMode(_SeekCameraEnum):
     """Types of automated gain correction (AGC) modes.
 
     Attributes
@@ -323,10 +376,14 @@ class SeekCameraAGCMode(IntEnum):
         AGC mode type case for linear min/max.
     HISTEQ:
         AGC mode type case for histogram equalization.
+    LEGACY_HISTEQ: int
+        AGC mode type case for the legacy histogram equalization. It exists since the
+        SDK 5.
     """
 
     LINEAR = 0
     HISTEQ = 1
+    LEGACY_HISTEQ = 2
 
     def __str__(self):
         return self.name
@@ -335,7 +392,7 @@ class SeekCameraAGCMode(IntEnum):
         return "SeekCameraAGCMode({})".format(self.value)
 
 
-class SeekCameraLinearAGCLockMode(IntEnum):
+class SeekCameraLinearAGCLockMode(_SeekCameraEnum):
     """Enumerated type representing types of lock modes used by Linear AGC.
 
     The input modes allow for the automatic, semi-automatic, or manually setting of
@@ -373,11 +430,26 @@ class SeekCameraLinearAGCLockMode(IntEnum):
         return "SeekCameraLinearAGCLockMode({})".format(self.value)
 
 
-class SeekCameraPipelineMode(IntEnum):
+class SeekCameraPipelineMode(_SeekCameraEnum):
+    """Types of image processing pipeline modes.
+
+    Attributes
+    ----------
+    LITE: int
+        Pipeline mode type case for the lite pipeline.
+    LEGACY: int
+        Pipeline mode type case for the legacy pipeline.
+    SEEKVISION: int
+        Pipeline mode type case for the SeekVision pipeline.
+    EAGLE: int
+        Pipeline mode type case for the pipeline of Eagle cores. It exists since the
+        SDK 5.
+    """
 
     LITE = 0
     LEGACY = 1
     SEEKVISION = 2
+    EAGLE = 3
 
     def __str__(self):
         return self.name
@@ -386,7 +458,7 @@ class SeekCameraPipelineMode(IntEnum):
         return "SeekCameraPipelineMode({})".format(self.value)
 
 
-class SeekCameraShutterMode(IntEnum):
+class SeekCameraShutterMode(_SeekCameraEnum):
     """Types of shutter modes.
 
     WARNING: Shutter mode is only applicable to Mosaic Cores.
@@ -412,7 +484,7 @@ class SeekCameraShutterMode(IntEnum):
         return "SeekCameraShutterMode({})".format(self.value)
 
 
-class SeekCameraTemperatureUnit(IntEnum):
+class SeekCameraTemperatureUnit(_SeekCameraEnum):
     """Types of temperature units.
 
     Attributes
@@ -514,7 +586,7 @@ class SeekCameraIOProperties(object):
         )
 
 
-class SeekCameraFilter(IntEnum):
+class SeekCameraFilter(_SeekCameraEnum):
     """Enumerated type representing the controllable image processing filters.
 
     Attributes
@@ -540,7 +612,7 @@ class SeekCameraFilter(IntEnum):
         return "SeekCameraFilter({})".format(self.value)
 
 
-class SeekCameraFilterState(IntEnum):
+class SeekCameraFilterState(_SeekCameraEnum):
     """Enumerated type representing the possible states of an image processing filter.
 
     Attributes
@@ -561,7 +633,7 @@ class SeekCameraFilterState(IntEnum):
         return "SeekCameraFilterState({})".format(self.value)
 
 
-class SeekCameraHistEQAGCGainLimitFactorMode(IntEnum):
+class SeekCameraHistEQAGCGainLimitFactorMode(_SeekCameraEnum):
     """Enumerated type representing types of gain limit modes used by HistEQ AGC.
 
     Attributes
@@ -586,7 +658,7 @@ class SeekCameraHistEQAGCGainLimitFactorMode(IntEnum):
         return "SeekCameraHistEQAGCGainLimitFactorMode({})".format(self.value)
 
 
-class SeekCameraHistEQAGCPlateauRedistributionMode(IntEnum):
+class SeekCameraHistEQAGCPlateauRedistributionMode(_SeekCameraEnum):
     """Enumerated type representing types of plateau redistribution modes used by HistEQ AGC.
 
      For control of the plateau threshold, see `SeekCamera.histeq_agc_plateau`.
@@ -616,7 +688,7 @@ class SeekCameraHistEQAGCPlateauRedistributionMode(IntEnum):
         return "SeekCameraHistEQAGCPlateauRedistributionMode({})".format(self.value)
 
 
-class SeekCameraFlatSceneCorrectionID(IntEnum):
+class SeekCameraFlatSceneCorrectionID(_SeekCameraEnum):
     """
     Enumerated type representing a unique flat scene correction (FSC) identifier.
 
@@ -951,6 +1023,9 @@ class SeekCamera(object):
 
             return SeekCameraIOProperties(SeekCameraIOType.USB, usb=usb)
 
+        # Other IO types have no properties.
+        return SeekCameraIOProperties(SeekCameraIOType(properties.type))
+
     @property
     def chipid(self):
         """Gets the chip identifier (CID) of the camera.
@@ -969,7 +1044,7 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-        return cid.value.decode("utf-8")
+        return _id_from_sdk(cid.value)
 
     @property
     def serial_number(self):
@@ -989,7 +1064,7 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-        return sn.value.decode("utf-8")
+        return _id_from_sdk(sn.value)
 
     @property
     def core_part_number(self):
@@ -1009,7 +1084,7 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-        return cpn.value.decode("utf-8")
+        return _id_from_sdk(cpn.value)
 
     @property
     def firmware_version(self):
@@ -2382,7 +2457,7 @@ class SeekCamera(object):
         return SeekCameraFilterState(state.value)
 
 
-class SeekCameraFrameFormat(IntEnum):
+class SeekCameraFrameFormat(_SeekCameraEnum):
     """Represents the types of output frame formats.
 
     Multiple frame formats can be captured simultaneously. However only one Display
@@ -2950,7 +3025,7 @@ class SeekCameraFrameHeader(object):
         str
             CID of the camera.
         """
-        return self._header.chipid.decode("utf-8")
+        return _id_from_sdk(self._header.chipid)
 
     @property
     def serial_number(self):
@@ -2961,7 +3036,7 @@ class SeekCameraFrameHeader(object):
         str
             SN of the camera.
         """
-        return self._header.serial_number.decode("utf-8")
+        return _id_from_sdk(self._header.serial_number)
 
     @property
     def core_part_number(self):
@@ -2972,7 +3047,7 @@ class SeekCameraFrameHeader(object):
         str
             CPN of the camera.
         """
-        return self._header.core_part_number.decode("utf-8")
+        return _id_from_sdk(self._header.core_part_number)
 
     @property
     def firmware_version(self):
