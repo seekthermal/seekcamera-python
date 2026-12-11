@@ -21,19 +21,21 @@ import os
 # DLL handle
 _cdll = None
 
+# The SDK's callback types all return void, which is None for ctypes.
+
 # seekcamera_frame_available_callback_t
 _SEEKCAMERA_FRAME_AVAILABLE_CALLBACK_T = ctypes.CFUNCTYPE(
-    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.py_object
+    None, ctypes.c_void_p, ctypes.c_void_p, ctypes.py_object
 )
 
 # seekcamera_memory_access_callback_t
 _SEEKCAMERA_MEMORY_ACCESS_CALLBACK_T = ctypes.CFUNCTYPE(
-    ctypes.c_void_p, ctypes.c_size_t, ctypes.py_object
+    None, ctypes.c_size_t, ctypes.py_object
 )
 
 # seekcamera_manager_event_callback_t
 _SEEKCAMERA_MANAGER_EVENT_CALLBACK_T = ctypes.CFUNCTYPE(
-    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.py_object
+    None, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.py_object
 )
 
 
