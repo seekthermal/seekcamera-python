@@ -21,93 +21,155 @@ import os
 # DLL handle
 _cdll = None
 
+# The SDK's callback types all return void, which is None for ctypes.
+
 # seekcamera_frame_available_callback_t
 _SEEKCAMERA_FRAME_AVAILABLE_CALLBACK_T = ctypes.CFUNCTYPE(
-    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.py_object
+    None, ctypes.c_void_p, ctypes.c_void_p, ctypes.py_object
 )
 
 # seekcamera_memory_access_callback_t
 _SEEKCAMERA_MEMORY_ACCESS_CALLBACK_T = ctypes.CFUNCTYPE(
-    ctypes.c_void_p, ctypes.c_size_t, ctypes.py_object
+    None, ctypes.c_size_t, ctypes.py_object
 )
 
 # seekcamera_manager_event_callback_t
 _SEEKCAMERA_MANAGER_EVENT_CALLBACK_T = ctypes.CFUNCTYPE(
-    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.py_object
+    None, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.py_object
 )
 
 
-def configure_dll():
+# Oldest version of the SDK library that the bindings support.
+_MIN_RUNTIME_VERSION = (4, 2, 0)
+
+# Directory in which the installer of the SDK for Windows puts the SDK versions.
+_WINDOWS_SDK_DIR = os.path.join(
+    "C:\\", "Program Files", "Seek Thermal", "Seek Thermal SDK"
+)
+
+
+def _installed_windows_library(lib):
+    """Finds the library of the newest SDK version that is installed on Windows.
+
+    Parameters
+    ----------
+    lib: str
+        File name of the SDK library.
+
+    Returns
+    -------
+    str
+        Path of the SDK library.
+
+    Raises
+    ------
+    RuntimeError
+        If no SDK version that the bindings support is installed.
+    """
+    hint = (
+        "Install the Seek Thermal SDK or set the environment variable "
+        "SEEKTHERMAL_LIB_DIR to the directory that contains %s" % lib
+    )
+
+    try:
+        names = [d.name for d in os.scandir(_WINDOWS_SDK_DIR) if d.is_dir()]
+    except OSError as e:
+        raise RuntimeError(
+            "Failed to locate an installed SDK in %s. %s" % (_WINDOWS_SDK_DIR, hint)
+        ) from e
+
+    # Compare the versions as numbers: 4.10.0 is newer than 4.9.0.
+    versions = []
+    for name in names:
+        parts = name.split(".")
+        if len(parts) == 3:
+            try:
+                versions.append((tuple(int(part) for part in parts), name))
+            except ValueError:
+                pass
+
+    versions = [v for v in versions if v[0] >= _MIN_RUNTIME_VERSION]
+    if not versions:
+        raise RuntimeError(
+            "Failed to locate suitable installed SDK version in %s (minimum: %i.%i.%i). %s"
+            % ((_WINDOWS_SDK_DIR,) + _MIN_RUNTIME_VERSION + (hint,))
+        )
+
+    return os.path.join(_WINDOWS_SDK_DIR, max(versions)[1], "x64-windows", "lib", lib)
+
+
+def _load_library():
+    """Loads the SDK library.
+
+    The library is loaded from the directory in the environment variable
+    SEEKTHERMAL_LIB_DIR if it is set. Otherwise it is loaded from the newest installed
+    SDK version on Windows and from the default system paths elsewhere.
+
+    Returns
+    -------
+    ctypes.CDLL
+        Handle of the SDK library.
+
+    Raises
+    ------
+    RuntimeError
+        If the library is not found or cannot be loaded.
+    """
+    lib = "seekcamera.dll" if os.name == "nt" else "libseekcamera.so"
+
+    if "SEEKTHERMAL_LIB_DIR" in os.environ:
+        path = os.path.join(os.environ["SEEKTHERMAL_LIB_DIR"], lib)
+        source = "%s (SEEKTHERMAL_LIB_DIR)" % path
+    elif os.name == "nt":
+        path = _installed_windows_library(lib)
+        source = path
+    else:
+        path = lib
+        source = (
+            "default system paths. Set the environment variable SEEKTHERMAL_LIB_DIR "
+            "to the directory that contains it"
+        )
+
+    try:
+        return ctypes.CDLL(path)
+    except OSError as e:
+        raise RuntimeError("Failed to load %s from %s: %s" % (lib, source, e)) from e
+
+
+def configure_dll() -> None:
+    """Loads the SDK library and declares its functions.
+
+    Does nothing if the library is already loaded.
+
+    Raises
+    ------
+    RuntimeError
+        If the library cannot be loaded, is older than the bindings support, or lacks
+        a function that the bindings need.
+    """
     global _cdll
 
     if _cdll is not None:
         return
 
-    min_runtime_version_major = 4
-    min_runtime_version_minor = 2
-    min_runtime_version_patch = 0
+    _cdll = _load_library()
 
-    if os.name == "nt":
-        lib = "seekcamera.dll"
+    # Keep the handle only if the library could be configured as a whole. Otherwise
+    # the next call would take a library without declared functions for a loaded one.
+    try:
+        _configure_library()
+    except AttributeError as e:
+        _cdll = None
+        raise RuntimeError(
+            "The loaded library is not a Seek Thermal SDK that the bindings support: %s"
+            % e
+        ) from e
+    except Exception:
+        _cdll = None
+        raise
 
-        if "SEEKTHERMAL_LIB_DIR" in os.environ:
-            path = os.path.join(os.environ["SEEKTHERMAL_LIB_DIR"], lib)
-            try:
-                _cdll = ctypes.CDLL(path)
-            except Exception:
-                raise RuntimeError("Failed to load %s from %s" % (lib, path))
-        else:
-            basedir = os.path.join(
-                "C:\\", "Program Files", "Seek Thermal", "Seek Thermal SDK"
-            )
 
-            versions = []
-            subdirs = [d for d in os.scandir(basedir) if d.is_dir()]
-            for d in subdirs:
-                parts = d.name.split(".")
-                if len(parts) == 3:
-                    try:
-                        major = int(parts[0])
-                        minor = int(parts[1])
-                        patch = int(parts[2])
-                    except ValueError:
-                        pass
-                    else:
-                        versions.append("%i.%i.%i" % (major, minor, patch))
-
-            versions.sort()
-            version = versions[-1]
-
-            min_runtime_version = "%i.%i.%i" % (
-                min_runtime_version_major,
-                min_runtime_version_minor,
-                min_runtime_version_patch,
-            )
-
-            if version < min_runtime_version:
-                raise RuntimeError("Failed to locate suitable installed SDK version")
-
-            path = os.path.join(basedir, version, "x64-windows", "lib", lib)
-
-            try:
-                _cdll = ctypes.CDLL(path)
-            except Exception:
-                raise RuntimeError("Failed to load %s from %s" % (lib, path))
-    else:
-        lib = "libseekcamera.so"
-
-        if "SEEKTHERMAL_LIB_DIR" in os.environ:
-            path = os.path.join(os.environ["SEEKTHERMAL_LIB_DIR"], lib)
-            try:
-                _cdll = ctypes.CDLL(path)
-            except Exception:
-                raise RuntimeError("Failed to import %s from %s" % (lib, path))
-        else:
-            try:
-                _cdll = ctypes.CDLL(lib)
-            except Exception:
-                raise RuntimeError("Failed to load %s from default system paths" % lib)
-
+def _configure_library():
     # seekcamera_version_get_major
     _cdll.seekcamera_version_get_major.restype = ctypes.c_uint32
     _cdll.seekcamera_version_get_major.argtypes = []
@@ -128,24 +190,19 @@ def configure_dll():
     _cdll.seekcamera_version_get_qualifier.restype = ctypes.c_char_p
     _cdll.seekcamera_version_get_qualifier.argtypes = []
 
-    def assert_runtime_version_met(version, min_version, name):
-        if version < min_version:
-            raise RuntimeError(
-                "Library runtime %s version is insufficient (minimum: %i, got: %i)"
-                % (name, min_version, version)
-            )
-
-    assert_runtime_version_met(
-        cseekcamera_version_get_major(), min_runtime_version_major, "major"
+    # Compare the version as a whole: 5.1.0 is newer than 4.2.0 although its minor
+    # number is smaller.
+    runtime_version = (
+        cseekcamera_version_get_major(),
+        cseekcamera_version_get_minor(),
+        cseekcamera_version_get_patch(),
     )
 
-    assert_runtime_version_met(
-        cseekcamera_version_get_minor(), min_runtime_version_minor, "minor"
-    )
-
-    assert_runtime_version_met(
-        cseekcamera_version_get_patch(), min_runtime_version_patch, "patch"
-    )
+    if runtime_version < _MIN_RUNTIME_VERSION:
+        raise RuntimeError(
+            "Library runtime version is insufficient (minimum: %i.%i.%i, got: %i.%i.%i)"
+            % (_MIN_RUNTIME_VERSION + runtime_version)
+        )
 
     # seekcamera_manager_create
     _cdll.seekcamera_manager_create.restype = ctypes.c_int32
@@ -208,25 +265,59 @@ def configure_dll():
         ctypes.POINTER(CSeekCameraFirmwareVersion),
     ]
 
-    # seekcamera_get_thermography_window
-    _cdll.seekcamera_get_thermography_window.restype = ctypes.c_int32
-    _cdll.seekcamera_get_thermography_window.argtypes = [
-        ctypes.c_void_p,
-        ctypes.POINTER(ctypes.c_size_t),
-        ctypes.POINTER(ctypes.c_size_t),
-        ctypes.POINTER(ctypes.c_size_t),
-        ctypes.POINTER(ctypes.c_size_t),
-    ]
+    # The functions below are not exported by every SDK version. Their prototypes are
+    # set up only if the loaded library exports them; callers have to check with
+    # has_function() before calling them.
 
-    # seekcamera_set_thermography_window
-    _cdll.seekcamera_set_thermography_window.restype = ctypes.c_int32
-    _cdll.seekcamera_set_thermography_window.argtypes = [
-        ctypes.c_void_p,
-        ctypes.c_size_t,
-        ctypes.c_size_t,
-        ctypes.c_size_t,
-        ctypes.c_size_t,
-    ]
+    # Removed in SDK 5.
+    if has_function("seekcamera_get_thermography_window"):
+        _cdll.seekcamera_get_thermography_window.restype = ctypes.c_int32
+        _cdll.seekcamera_get_thermography_window.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_size_t),
+            ctypes.POINTER(ctypes.c_size_t),
+            ctypes.POINTER(ctypes.c_size_t),
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+
+    if has_function("seekcamera_set_thermography_window"):
+        _cdll.seekcamera_set_thermography_window.restype = ctypes.c_int32
+        _cdll.seekcamera_set_thermography_window.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+        ]
+
+    # Added in SDK 5.
+    if has_function("seekcamera_get_frame_flip_horizontal"):
+        _cdll.seekcamera_get_frame_flip_horizontal.restype = ctypes.c_int32
+        _cdll.seekcamera_get_frame_flip_horizontal.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_bool),
+        ]
+
+    if has_function("seekcamera_set_frame_flip_horizontal"):
+        _cdll.seekcamera_set_frame_flip_horizontal.restype = ctypes.c_int32
+        _cdll.seekcamera_set_frame_flip_horizontal.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_bool,
+        ]
+
+    if has_function("seekcamera_get_frame_flip_vertical"):
+        _cdll.seekcamera_get_frame_flip_vertical.restype = ctypes.c_int32
+        _cdll.seekcamera_get_frame_flip_vertical.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_bool),
+        ]
+
+    if has_function("seekcamera_set_frame_flip_vertical"):
+        _cdll.seekcamera_set_frame_flip_vertical.restype = ctypes.c_int32
+        _cdll.seekcamera_set_frame_flip_vertical.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_bool,
+        ]
 
     # seekcamera_update_firmware
     _cdll.seekcamera_update_firmware.restype = ctypes.c_int32
@@ -773,7 +864,6 @@ class CSeekCameraFrameHeader(ctypes.Structure):
         ("linear_agc_reserved", ctypes.c_uint8 * 32),
         ("gradient_correction_filter_state", ctypes.c_uint8),
         ("flat_scene_correction_filter_state", ctypes.c_uint8),
-        ("sharpen_correction_filter_state", ctypes.c_uint8),
         ("reserved", ctypes.c_uint8 * 1798),
     ]
 
@@ -805,6 +895,27 @@ class CSeekCameraFirmwareVersion(ctypes.Structure):
     ]
 
 
+def has_function(name: str) -> bool:
+    """Checks if the loaded SDK library exports a function.
+
+    Some functions exist only in some SDK versions: SDK 5 removed the thermography
+    window functions and added the frame flip functions.
+    """
+    return _cdll is not None and hasattr(_cdll, name)
+
+
+def runtime_version_string() -> str:
+    """Version of the loaded SDK library as "MAJOR.MINOR.PATCH"."""
+    if _cdll is None:
+        return "(not loaded)"
+
+    return "%i.%i.%i" % (
+        cseekcamera_version_get_major(),
+        cseekcamera_version_get_minor(),
+        cseekcamera_version_get_patch(),
+    )
+
+
 def _default_memory_access_callback(_progress, _user_data):
     pass
 
@@ -832,9 +943,15 @@ class CSeekCamera(object):
         self.frame_available_callback_cdll = ctypes.CFUNCTYPE(None)
 
     def __eq__(self, other):
-        this_cid, _ = cseekcamera_get_chipid(self)
-        other_cid, _ = cseekcamera_get_chipid(other)
-        return this_cid.value.decode("utf-8") == other_cid.value.decode("utf-8")
+        # Two wrappers are equal if they refer to the same SDK camera. Every manager
+        # event creates a new wrapper for the camera it is about.
+        if not isinstance(other, CSeekCamera):
+            return NotImplemented
+
+        return self.pointer.value == other.pointer.value
+
+    def __hash__(self):
+        return hash(self.pointer.value)
 
 
 class CSeekCameraFrame(object):
@@ -870,8 +987,14 @@ def cseekcamera_manager_register_event_callback(manager, callback, user_data):
             manager.cameras.append(camera_)
             manager.event_callback(camera_, event_type, event_status, manager.user_data)
         elif event_type == 1:  # Disconnect
-            manager.event_callback(camera_, event_type, event_status, manager.user_data)
-            manager.cameras.remove(camera_)
+            # The SDK frees the camera once this event has been handled, so it has to
+            # leave the list also if the user callback raises.
+            try:
+                manager.event_callback(
+                    camera_, event_type, event_status, manager.user_data
+                )
+            finally:
+                manager.cameras[:] = [c for c in manager.cameras if c != camera_]
         elif event_type == 2:  # Error
             manager.event_callback(camera_, event_type, event_status, manager.user_data)
         elif event_type == 3:  # Ready to pair
@@ -893,6 +1016,10 @@ def cseekcamera_manager_get_event_str(event):
 
 
 def cseekcamera_error_get_str(status):
+    # Errors can be made before the SDK library is loaded.
+    if _cdll is None:
+        return None
+
     return _cdll.seekcamera_error_get_str(status)
 
 
@@ -1410,49 +1537,32 @@ def cseekcamera_set_thermography_offset(camera, offset):
     )
 
 
-def cseekcamera_get_gradient_correction_filter_enable(camera):
-    enable = ctypes.c_bool()
-    status = _cdll.seekcamera_get_gradient_correction_filter_enable(
-        camera.pointer, ctypes.byref(enable)
+def cseekcamera_get_frame_flip_horizontal(camera):
+    flip = ctypes.c_bool()
+    status = _cdll.seekcamera_get_frame_flip_horizontal(
+        camera.pointer, ctypes.byref(flip)
     )
 
-    return enable, status
+    return flip, status
 
 
-def cseekcamera_set_gradient_correction_filter_enable(camera, enable):
-    return _cdll.seekcamera_set_gradient_correction_filter_enable(
-        camera.pointer, ctypes.c_bool(enable)
-    )
-
-
-def cseekcamera_get_flat_scene_correction_filter_enable(camera):
-    enable = ctypes.c_bool()
-    status = _cdll.seekcamera_get_flat_scene_correction_filter_enable(
-        camera.pointer, ctypes.byref(enable)
-    )
-
-    return enable, status
-
-
-def cseekcamera_set_flat_scene_correction_filter_enable(camera, enable):
-    return _cdll.seekcamera_set_flat_scene_correction_filter_enable(
-        camera.pointer, ctypes.c_bool(enable)
+def cseekcamera_set_frame_flip_horizontal(camera, flip):
+    return _cdll.seekcamera_set_frame_flip_horizontal(
+        camera.pointer, ctypes.c_bool(flip)
     )
 
 
-def cseekcamera_get_sharpen_correction_filter_enable(camera):
-    enable = ctypes.c_bool()
-    status = _cdll.seekcamera_get_sharpen_correction_filter_enable(
-        camera.pointer, ctypes.byref(enable)
+def cseekcamera_get_frame_flip_vertical(camera):
+    flip = ctypes.c_bool()
+    status = _cdll.seekcamera_get_frame_flip_vertical(
+        camera.pointer, ctypes.byref(flip)
     )
 
-    return enable, status
+    return flip, status
 
 
-def cseekcamera_set_sharpen_correction_filter_enable(camera, enable):
-    return _cdll.seekcamera_set_sharpen_correction_filter_enable(
-        camera.pointer, ctypes.c_bool(enable)
-    )
+def cseekcamera_set_frame_flip_vertical(camera, flip):
+    return _cdll.seekcamera_set_frame_flip_vertical(camera.pointer, ctypes.c_bool(flip))
 
 
 def cseekcamera_set_filter_state(camera, filter_type, filter_state):

@@ -20,6 +20,7 @@ from time import sleep
 import numpy as np
 
 from seekcamera import (
+    SeekCameraError,
     SeekCameraIOType,
     SeekCameraManager,
     SeekCameraManagerEvent,
@@ -72,7 +73,21 @@ def on_event(camera, event_type, event_status, _user_data):
     """
     print("{}: {}".format(str(event_type), camera.chipid))
 
-    if event_type == SeekCameraManagerEvent.CONNECT:
+    if event_type == SeekCameraManagerEvent.READY_TO_PAIR:
+        # The camera is not yet paired with this system. Pair it by storing the
+        # calibration data read from the sensor flash. This is needed once per
+        # system. The SDK does not send a CONNECT event afterwards, so the camera
+        # is then used like one that connected in a paired state.
+        try:
+            camera.store_calibration_data(None)
+        except SeekCameraError as e:
+            print("Failed to pair {}: {}".format(camera.chipid, str(e)))
+            return
+
+    if event_type in (
+        SeekCameraManagerEvent.CONNECT,
+        SeekCameraManagerEvent.READY_TO_PAIR,
+    ):
         # Open a new CSV file with the unique camera chip ID embedded.
         try:
             file = open("thermography-" + camera.chipid + ".csv", "w")
@@ -90,9 +105,6 @@ def on_event(camera, event_type, event_status, _user_data):
 
     elif event_type == SeekCameraManagerEvent.ERROR:
         print("{}: {}".format(str(event_status), camera.chipid))
-
-    elif event_type == SeekCameraManagerEvent.READY_TO_PAIR:
-        return
 
 
 def main():

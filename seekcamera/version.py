@@ -31,13 +31,13 @@ class SeekCameraVersion:
     """
 
     MAJOR = 1
-    MINOR = 3
+    MINOR = 4
     PATCH = 0
 
-    def __str__(self):
+    def __str__(self) -> str:
         return "{}.{}.{}".format(self.MAJOR, self.MINOR, self.PATCH)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "SeekCameraVersion({}, {}, {})".format(
             self.MAJOR, self.MINOR, self.PATCH
         )

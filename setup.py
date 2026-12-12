@@ -23,7 +23,7 @@ with open("README.md", "r") as f:
 
 setuptools.setup(
     name="seekcamera-python",
-    version="1.3.0",
+    version="1.4.0",
     author="Seek Thermal Incorporated",
     author_email="open-source@thermal.com",
     description="Seek Thermal SDK Python Language Bindings",
@@ -33,6 +33,7 @@ setuptools.setup(
     license="Apache License 2.0",
     license_files=["LICENSE"],
     packages=setuptools.find_packages(),
+    package_data={"seekcamera": ["py.typed"]},
     classifiers=[
         "Programming Language :: Python :: 3",
         "Operating System :: OS Independent",
