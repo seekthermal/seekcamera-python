@@ -15,6 +15,7 @@
 # limitations under the License.
 
 import ctypes
+import unicodedata
 from enum import IntEnum
 
 import numpy as np
@@ -24,10 +25,80 @@ from seekcamera.error import (
     is_error,
     error_from_status,
     SeekCameraInvalidParameterError,
+    SeekCameraNotSupportedError,
 )
 
 
-class SeekCameraManagerEvent(IntEnum):
+def _require_sdk_functions(feature, *names):
+    """Checks that the loaded SDK library exports the functions a feature needs.
+
+    Some features exist only in some SDK versions. Without this check, using one
+    with the wrong SDK version would fail with an AttributeError from ctypes.
+
+    Raises
+    ------
+    SeekCameraNotSupportedError
+        If the loaded SDK library does not export one of the functions.
+    """
+    for name in names:
+        if not _clib.has_function(name):
+            raise SeekCameraNotSupportedError(
+                "{} is not available with Seek SDK {} (no function {})".format(
+                    feature, _clib.runtime_version_string(), name
+                )
+            )
+
+
+class _SeekCameraEnum(IntEnum):
+    """Base of the enumerated types whose values the SDK returns.
+
+    A newer SDK can return a value that an enumerated type does not know. It then
+    becomes a member named ``UNKNOWN_<value>`` that compares equal to the integer,
+    instead of a ``ValueError`` in the middle of a getter or a callback. Such a member
+    is not listed when iterating over the enumerated type.
+    """
+
+    @classmethod
+    def _missing_(cls, value):
+        if not isinstance(value, int):
+            return None
+
+        member = int.__new__(cls, value)
+        member._name_ = "UNKNOWN_{}".format(value)
+        member._value_ = value
+        return member
+
+
+def _id_from_sdk(raw):
+    """Converts an identifier that the SDK returned as bytes to a string.
+
+    The SDK fills the identifiers with ASCII. Text that is not valid UTF-8 is cut off
+    at the first invalid byte. A field that contains a control character holds no
+    identifier and gives an empty string: with the SDK 5.1 an Eagle core returns the
+    byte ``0x0f`` as its serial number.
+
+    Parameters
+    ----------
+    raw: bytes
+        Identifier returned by the SDK, without the terminating NUL.
+
+    Returns
+    -------
+    str
+        Identifier, or an empty string if the camera provides none.
+    """
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as e:
+        text = raw[: e.start].decode("utf-8")
+
+    if any(unicodedata.category(c) == "Cc" for c in text):
+        return ""
+
+    return text
+
+
+class SeekCameraManagerEvent(_SeekCameraEnum):
     """Types of events used by the camera manager.
 
     Attributes
@@ -54,7 +125,7 @@ class SeekCameraManagerEvent(IntEnum):
         return "SeekCameraManagerEvent({})".format(self.value)
 
 
-class SeekCameraIOType(IntEnum):
+class SeekCameraIOType(_SeekCameraEnum):
     """Types of IO protocols used by the cameras.
 
     Attributes
@@ -63,10 +134,13 @@ class SeekCameraIOType(IntEnum):
         IO type case for USB cameras.
     SPI: int
         IO type case for SPI cameras.
+    VIDEO: int
+        IO type case for video cameras. It exists since the SDK 5.
     """
 
     USB = 0x01
     SPI = 0x02
+    VIDEO = 0x04
 
     def __str__(self):
         return self.name
@@ -105,7 +179,7 @@ class SeekCameraFirmwareVersion(object):
         )
 
 
-class SeekCameraAppResourcesRegion(IntEnum):
+class SeekCameraAppResourcesRegion(_SeekCameraEnum):
     """Types of app resource regions.
 
     App resource regions are memory regions on the device that are reserved for
@@ -132,7 +206,7 @@ class SeekCameraAppResourcesRegion(IntEnum):
         return "SeekCameraAppResourcesRegion({})".format(self.value)
 
 
-class SeekCameraColorPalette(IntEnum):
+class SeekCameraColorPalette(_SeekCameraEnum):
     """Types of display color palettes.
 
     Attributes
@@ -293,7 +367,7 @@ class SeekCameraColorPaletteData(object):
         return len(self._data)
 
 
-class SeekCameraAGCMode(IntEnum):
+class SeekCameraAGCMode(_SeekCameraEnum):
     """Types of automated gain correction (AGC) modes.
 
     Attributes
@@ -302,10 +376,14 @@ class SeekCameraAGCMode(IntEnum):
         AGC mode type case for linear min/max.
     HISTEQ:
         AGC mode type case for histogram equalization.
+    LEGACY_HISTEQ: int
+        AGC mode type case for the legacy histogram equalization. It exists since the
+        SDK 5.
     """
 
     LINEAR = 0
     HISTEQ = 1
+    LEGACY_HISTEQ = 2
 
     def __str__(self):
         return self.name
@@ -314,7 +392,7 @@ class SeekCameraAGCMode(IntEnum):
         return "SeekCameraAGCMode({})".format(self.value)
 
 
-class SeekCameraLinearAGCLockMode(IntEnum):
+class SeekCameraLinearAGCLockMode(_SeekCameraEnum):
     """Enumerated type representing types of lock modes used by Linear AGC.
 
     The input modes allow for the automatic, semi-automatic, or manually setting of
@@ -352,11 +430,26 @@ class SeekCameraLinearAGCLockMode(IntEnum):
         return "SeekCameraLinearAGCLockMode({})".format(self.value)
 
 
-class SeekCameraPipelineMode(IntEnum):
+class SeekCameraPipelineMode(_SeekCameraEnum):
+    """Types of image processing pipeline modes.
+
+    Attributes
+    ----------
+    LITE: int
+        Pipeline mode type case for the lite pipeline.
+    LEGACY: int
+        Pipeline mode type case for the legacy pipeline.
+    SEEKVISION: int
+        Pipeline mode type case for the SeekVision pipeline.
+    EAGLE: int
+        Pipeline mode type case for the pipeline of Eagle cores. It exists since the
+        SDK 5.
+    """
 
     LITE = 0
     LEGACY = 1
     SEEKVISION = 2
+    EAGLE = 3
 
     def __str__(self):
         return self.name
@@ -365,7 +458,7 @@ class SeekCameraPipelineMode(IntEnum):
         return "SeekCameraPipelineMode({})".format(self.value)
 
 
-class SeekCameraShutterMode(IntEnum):
+class SeekCameraShutterMode(_SeekCameraEnum):
     """Types of shutter modes.
 
     WARNING: Shutter mode is only applicable to Mosaic Cores.
@@ -391,7 +484,7 @@ class SeekCameraShutterMode(IntEnum):
         return "SeekCameraShutterMode({})".format(self.value)
 
 
-class SeekCameraTemperatureUnit(IntEnum):
+class SeekCameraTemperatureUnit(_SeekCameraEnum):
     """Types of temperature units.
 
     Attributes
@@ -493,7 +586,7 @@ class SeekCameraIOProperties(object):
         )
 
 
-class SeekCameraFilter(IntEnum):
+class SeekCameraFilter(_SeekCameraEnum):
     """Enumerated type representing the controllable image processing filters.
 
     Attributes
@@ -519,7 +612,7 @@ class SeekCameraFilter(IntEnum):
         return "SeekCameraFilter({})".format(self.value)
 
 
-class SeekCameraFilterState(IntEnum):
+class SeekCameraFilterState(_SeekCameraEnum):
     """Enumerated type representing the possible states of an image processing filter.
 
     Attributes
@@ -540,7 +633,7 @@ class SeekCameraFilterState(IntEnum):
         return "SeekCameraFilterState({})".format(self.value)
 
 
-class SeekCameraHistEQAGCGainLimitFactorMode(IntEnum):
+class SeekCameraHistEQAGCGainLimitFactorMode(_SeekCameraEnum):
     """Enumerated type representing types of gain limit modes used by HistEQ AGC.
 
     Attributes
@@ -565,7 +658,7 @@ class SeekCameraHistEQAGCGainLimitFactorMode(IntEnum):
         return "SeekCameraHistEQAGCGainLimitFactorMode({})".format(self.value)
 
 
-class SeekCameraHistEQAGCPlateauRedistributionMode(IntEnum):
+class SeekCameraHistEQAGCPlateauRedistributionMode(_SeekCameraEnum):
     """Enumerated type representing types of plateau redistribution modes used by HistEQ AGC.
 
      For control of the plateau threshold, see `SeekCamera.histeq_agc_plateau`.
@@ -595,7 +688,7 @@ class SeekCameraHistEQAGCPlateauRedistributionMode(IntEnum):
         return "SeekCameraHistEQAGCPlateauRedistributionMode({})".format(self.value)
 
 
-class SeekCameraFlatSceneCorrectionID(IntEnum):
+class SeekCameraFlatSceneCorrectionID(_SeekCameraEnum):
     """
     Enumerated type representing a unique flat scene correction (FSC) identifier.
 
@@ -711,8 +804,12 @@ class SeekCameraManager(object):
                 self._cameras.append(camera)
                 self._event_callback(camera_, event_type_, None, self._user_data)
             elif event_type_ == SeekCameraManagerEvent.DISCONNECT:
-                self._event_callback(camera_, event_type_, None, self._user_data)
-                self._cameras.remove(camera)
+                # The SDK frees the camera once this event has been handled, so it has
+                # to leave the list also if the user callback raises.
+                try:
+                    self._event_callback(camera_, event_type_, None, self._user_data)
+                finally:
+                    self._cameras[:] = [c for c in self._cameras if c != camera]
             elif event_type_ == SeekCameraManagerEvent.ERROR:
                 error = error_from_status(event_status)
                 self._event_callback(camera_, event_type_, error, self._user_data)
@@ -750,7 +847,7 @@ class SeekCamera(object):
     firmware_version: str
         Gets the firmware version of the camera.
     thermography_window: tuple[int, int, int, int]
-        Gets/sets the thermography window of the camera.
+        Gets/sets the thermography window of the camera. Only with SDK 4.
     color_palette: SeekCameraColorPalette
         Gets/sets the color palette.
     agc_mode: SeekCameraAGCMode
@@ -797,6 +894,10 @@ class SeekCamera(object):
         Gets/sets the global scene emissivity.
     thermography_offset: float
         Gets the thermography offset.
+    frame_flip_horizontal: bool
+        Gets/sets whether the frames are flipped horizontally. Only with SDK 5.
+    frame_flip_vertical: bool
+        Gets/sets whether the frames are flipped vertically. Only with SDK 5.
 
     Methods
     -------
@@ -852,7 +953,18 @@ class SeekCamera(object):
         self._frame_available_callback_ctypes = None
 
     def __eq__(self, other):
+        """Checks if two objects refer to the same camera of the SDK.
+
+        Every manager event passes a new SeekCamera object for the camera it is about.
+        These objects are equal, and equal to the one passed on connect.
+        """
+        if not isinstance(other, SeekCamera):
+            return NotImplemented
+
         return self._camera == other._camera
+
+    def __hash__(self):
+        return hash(self._camera)
 
     def __repr__(self):
         return "SeekCamera({})".format(self._camera)
@@ -911,6 +1023,9 @@ class SeekCamera(object):
 
             return SeekCameraIOProperties(SeekCameraIOType.USB, usb=usb)
 
+        # Other IO types have no properties.
+        return SeekCameraIOProperties(SeekCameraIOType(properties.type))
+
     @property
     def chipid(self):
         """Gets the chip identifier (CID) of the camera.
@@ -929,7 +1044,7 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-        return cid.value.decode("utf-8")
+        return _id_from_sdk(cid.value)
 
     @property
     def serial_number(self):
@@ -949,7 +1064,7 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-        return sn.value.decode("utf-8")
+        return _id_from_sdk(sn.value)
 
     @property
     def core_part_number(self):
@@ -969,7 +1084,7 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
-        return cpn.value.decode("utf-8")
+        return _id_from_sdk(cpn.value)
 
     @property
     def firmware_version(self):
@@ -998,6 +1113,8 @@ class SeekCamera(object):
         The thermography window is expressed in image coordinates. The global origin is
         the upper-left corner of the frame. Data outside the window is invalid.
 
+        NOTE: Only available with SDK 4. SDK 5 does not have the thermography window.
+
         Returns
         -------
         (int, int, int, int)
@@ -1006,9 +1123,15 @@ class SeekCamera(object):
 
         Raises
         ------
+        SeekCameraNotSupportedError
+            If the loaded SDK does not have the thermography window (SDK 5).
         SeekCameraError
             If an error occurs.
         """
+        _require_sdk_functions(
+            "thermography_window", "seekcamera_get_thermography_window"
+        )
+
         x, y, w, h, status = _clib.cseekcamera_get_thermography_window(self._camera)
         if is_error(status):
             raise error_from_status(status)
@@ -1017,6 +1140,10 @@ class SeekCamera(object):
 
     @thermography_window.setter
     def thermography_window(self, window):
+        _require_sdk_functions(
+            "thermography_window", "seekcamera_set_thermography_window"
+        )
+
         if not isinstance(window, tuple):
             raise SeekCameraInvalidParameterError
 
@@ -1074,8 +1201,12 @@ class SeekCamera(object):
         and the embedded processor. The pairing process and requirements are highly
         dependent on the characteristics of the camera and system.
 
-        WARNING: Function should not be called when a capture session is live. Pairing
-        commands are only applicable to Micro Cores.
+        A camera that is not yet paired with the system connects with the event
+        SeekCameraManagerEvent.READY_TO_PAIR instead of CONNECT. It has to be paired
+        with this function before it can be used. The SDK does not send a CONNECT event
+        afterwards.
+
+        WARNING: Function should not be called when a capture session is live.
 
         Parameters
         ----------
@@ -2126,6 +2257,98 @@ class SeekCamera(object):
         if is_error(status):
             raise error_from_status(status)
 
+    @property
+    def frame_flip_horizontal(self):
+        """Gets/sets whether the frames are flipped horizontally.
+
+        The frame flip horizontal feature mirrors the frame data horizontally on every
+        captured frame.
+
+        NOTE: Only available with SDK 5 or newer.
+
+        Returns
+        -------
+        bool
+            True if the frame data is flipped horizontally.
+
+        Raises
+        ------
+        SeekCameraInvalidParameterError
+            If the value to set is not a bool.
+        SeekCameraNotSupportedError
+            If the loaded SDK does not have the frame flip feature (SDK 4).
+        SeekCameraError
+            If an error occurs.
+        """
+        _require_sdk_functions(
+            "frame_flip_horizontal", "seekcamera_get_frame_flip_horizontal"
+        )
+
+        flip, status = _clib.cseekcamera_get_frame_flip_horizontal(self._camera)
+        if is_error(status):
+            raise error_from_status(status)
+
+        return flip.value
+
+    @frame_flip_horizontal.setter
+    def frame_flip_horizontal(self, flip):
+        _require_sdk_functions(
+            "frame_flip_horizontal", "seekcamera_set_frame_flip_horizontal"
+        )
+
+        if not isinstance(flip, bool):
+            raise SeekCameraInvalidParameterError
+
+        status = _clib.cseekcamera_set_frame_flip_horizontal(self._camera, flip)
+        if is_error(status):
+            raise error_from_status(status)
+
+    @property
+    def frame_flip_vertical(self):
+        """Gets/sets whether the frames are flipped vertically.
+
+        The frame flip vertical feature mirrors the frame data vertically on every
+        captured frame.
+
+        NOTE: Only available with SDK 5 or newer.
+
+        Returns
+        -------
+        bool
+            True if the frame data is flipped vertically.
+
+        Raises
+        ------
+        SeekCameraInvalidParameterError
+            If the value to set is not a bool.
+        SeekCameraNotSupportedError
+            If the loaded SDK does not have the frame flip feature (SDK 4).
+        SeekCameraError
+            If an error occurs.
+        """
+        _require_sdk_functions(
+            "frame_flip_vertical", "seekcamera_get_frame_flip_vertical"
+        )
+
+        flip, status = _clib.cseekcamera_get_frame_flip_vertical(self._camera)
+        if is_error(status):
+            raise error_from_status(status)
+
+        return flip.value
+
+    @frame_flip_vertical.setter
+    def frame_flip_vertical(self, flip):
+        _require_sdk_functions(
+            "frame_flip_vertical", "seekcamera_set_frame_flip_vertical"
+        )
+
+        if not isinstance(flip, bool):
+            raise SeekCameraInvalidParameterError
+
+        status = _clib.cseekcamera_set_frame_flip_vertical(self._camera, flip)
+        if is_error(status):
+            raise error_from_status(status)
+
     def set_color_palette_data(self, palette, palette_data):
         """Sets the color palette data for a particular color palette.
 
@@ -2234,7 +2457,7 @@ class SeekCamera(object):
         return SeekCameraFilterState(state.value)
 
 
-class SeekCameraFrameFormat(IntEnum):
+class SeekCameraFrameFormat(_SeekCameraEnum):
     """Represents the types of output frame formats.
 
     Multiple frame formats can be captured simultaneously. However only one Display
@@ -2802,7 +3025,7 @@ class SeekCameraFrameHeader(object):
         str
             CID of the camera.
         """
-        return self._header.chipid.decode("utf-8")
+        return _id_from_sdk(self._header.chipid)
 
     @property
     def serial_number(self):
@@ -2813,7 +3036,7 @@ class SeekCameraFrameHeader(object):
         str
             SN of the camera.
         """
-        return self._header.serial_number.decode("utf-8")
+        return _id_from_sdk(self._header.serial_number)
 
     @property
     def core_part_number(self):
@@ -2824,7 +3047,7 @@ class SeekCameraFrameHeader(object):
         str
             CPN of the camera.
         """
-        return self._header.core_part_number.decode("utf-8")
+        return _id_from_sdk(self._header.core_part_number)
 
     @property
     def firmware_version(self):
@@ -3020,17 +3243,6 @@ class SeekCameraFrameHeader(object):
         """
         return SeekCameraFilterState(self._header.flat_scene_correction_filter_state)
 
-    @property
-    def sharpen_correction_filter_state(self):
-        """Gets the state of the sharpen correction filter.
-
-        Returns
-        -------
-        SeekCameraFilterState
-            State of the sharpen correction filter.
-        """
-        return SeekCameraFilterState(self._header.sharpen_correction_filter_state)
-
 
 class SeekFrame:
     """Represents an arbitrary frame.
@@ -3204,6 +3416,11 @@ class SeekFrame:
     def data(self):
         """Gets the pixel data of the frame.
 
+        The array is a view of memory that belongs to the SDK, not a copy. It is only
+        valid inside the frame available callback, or while the camera frame is locked
+        (see SeekCameraFrame.lock). To keep the data longer, copy it inside the
+        callback, e.g. with ``frame.data.copy()``.
+
         Returns
         -------
         numpy.array
@@ -3267,6 +3484,10 @@ class SeekFrame:
     def header(self):
         """Gets the frame header.
 
+        The header is a copy, so it stays valid after the frame available callback
+        has returned. Like the frame data, it has to be read inside the callback, or
+        while the camera frame is locked.
+
         Returns
         -------
         SeekCameraFrameHeader
@@ -3277,4 +3498,6 @@ class SeekFrame:
         if not header:
             return None
 
-        return SeekCameraFrameHeader(header.contents)
+        return SeekCameraFrameHeader(
+            _clib.CSeekCameraFrameHeader.from_buffer_copy(header.contents)
+        )

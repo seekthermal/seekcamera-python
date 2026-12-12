@@ -13,7 +13,7 @@ In general, the Seek Thermal SDK allows customers to develop applications that i
 In addition, examples are provided to demonstrate the use of several functional areas and can be a starting point for your own projects.
 
 The Python language bindings supplement and extend the SDK's traditional C interface in a higher-level language.
-They require the Seek Thermal SDK 4.X to be pre-installed on the system; they also require a Seek Thermal OEM core to be physically attached to the system.
+They require the Seek Thermal SDK 4.X or 5.X to be pre-installed on the system; they also require a Seek Thermal OEM core to be physically attached to the system.
 
 Visit our [website](https://thermal.com) for more information and to get your [Starter Kit](https://www.thermal.com/oem.html).
 
@@ -25,7 +25,7 @@ The Python language bindings mirror all the major functionality in our SDK.
 
 * Asynchronous event driven API that is fast and responsive
 * Ability to use multiple cameras in one SDK instance
-* Common set of APIs for both Mosaic and Micro Core cameras
+* Common set of APIs for Mosaic, Micro Core and Eagle cameras
 * Robust error handling and logging interface
 * Numerous frame output formats
 * Example applications to learn and get started
@@ -42,7 +42,9 @@ The requirements are
 
 The optional dependencies are
 * [opencv-python](https://github.com/opencv/opencv-python) >=4
-  * Only for the seekcamera-opencv sample
+  * Only for the seekcamera-opencv and seekcamera-opencv_record samples
+* [Pillow](https://python-pillow.org)
+  * Only for the seekcamera-opencv_record sample
 
 ## Getting started :book:
 
@@ -53,6 +55,8 @@ The sample applications demonstrate how to use the most common APIs and features
 
 * seekcamera-opencv
   * Demonstrates how to image and display thermal frames to the screen using OpenCV's drawing functions.
+* seekcamera-opencv_record
+  * Demonstrates how to record thermal frames to disk and how to render them to a video.
 * seekcamera-simple
   * Demonstrates how to export frame pixel values to disk as a CSV file.
 
@@ -119,8 +123,11 @@ On Windows, the SDK library (`seekcamera.dll`) should be located in one of the f
 
 ```txt
 %SEEKTHERMAL_LIB_DIR%/
-C:/Program Files/Seek Thermal/Seek Thermal SDK/4.X.X/x64-windows/lib
+C:/Program Files/Seek Thermal/Seek Thermal SDK/X.X.X/x64-windows/lib
 ```
+
+If several SDK versions are installed in the second location, the newest one is used.
+If the SDK was unpacked from a zipfile archive, set `%SEEKTHERMAL_LIB_DIR%` to the directory that contains `seekcamera.dll`.
 
 On Linux, the SDK library (`libseekcamera.so`) should be located in one of the following places in order of precedence:
 
@@ -169,8 +176,51 @@ The minimum SDK runtime version for each stable release of the Python language b
       <td>1.2.0</td>
       <td>4.2.0</td>
     </tr>
+    <tr>
+      <td>1.4.0</td>
+      <td>4.2.0</td>
+    </tr>
   </tbody>
 </table>
+
+### SDK versions :package:
+
+Since 1.4.0 the Python language bindings work with the Seek Thermal SDK 4.X and 5.X.
+The SDK version decides which cameras can be used: Eagle cores need the SDK 5.X.
+The SDK 5.1.0 does not list Mosaic cores: they do not appear as connected cameras, so they need the SDK 4.X.
+The bindings were tested with the SDK 5.1.0 and an Eagle core, and with the SDK 4.4 and Mosaic cores.
+
+Some APIs exist only in one of the SDK versions.
+Using one with the other SDK version raises `SeekCameraNotSupportedError`.
+
+<table>
+  <thead>
+    <tr>
+      <th>API</th>
+      <th>SDK 4.X</th>
+      <th>SDK 5.X</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>SeekCamera.thermography_window</code></td>
+      <td>yes</td>
+      <td>no</td>
+    </tr>
+    <tr>
+      <td><code>SeekCamera.frame_flip_horizontal</code>, <code>SeekCamera.frame_flip_vertical</code></td>
+      <td>no</td>
+      <td>yes</td>
+    </tr>
+  </tbody>
+</table>
+
+### Pairing :link:
+
+A camera that is not yet paired with the system connects with the event `SeekCameraManagerEvent.READY_TO_PAIR` instead of `CONNECT`.
+It has to be paired before it can be used: call `SeekCamera.store_calibration_data(None)`, which stores the calibration data from the sensor flash on the host.
+The SDK does not send a `CONNECT` event afterwards, so continue as for a connected camera.
+Pairing is needed once per system; the sample applications show how to do it.
 
 ## License :balance_scale:
 
