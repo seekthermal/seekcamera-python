@@ -24,7 +24,28 @@ from seekcamera.error import (
     is_error,
     error_from_status,
     SeekCameraInvalidParameterError,
+    SeekCameraNotSupportedError,
 )
+
+
+def _require_sdk_functions(feature, *names):
+    """Checks that the loaded SDK library exports the functions a feature needs.
+
+    Some features exist only in some SDK versions. Without this check, using one
+    with the wrong SDK version would fail with an AttributeError from ctypes.
+
+    Raises
+    ------
+    SeekCameraNotSupportedError
+        If the loaded SDK library does not export one of the functions.
+    """
+    for name in names:
+        if not _clib.has_function(name):
+            raise SeekCameraNotSupportedError(
+                "{} is not available with Seek SDK {} (no function {})".format(
+                    feature, _clib.runtime_version_string(), name
+                )
+            )
 
 
 class SeekCameraManagerEvent(IntEnum):
@@ -750,7 +771,7 @@ class SeekCamera(object):
     firmware_version: str
         Gets the firmware version of the camera.
     thermography_window: tuple[int, int, int, int]
-        Gets/sets the thermography window of the camera.
+        Gets/sets the thermography window of the camera. Only with SDK 4.
     color_palette: SeekCameraColorPalette
         Gets/sets the color palette.
     agc_mode: SeekCameraAGCMode
@@ -797,6 +818,10 @@ class SeekCamera(object):
         Gets/sets the global scene emissivity.
     thermography_offset: float
         Gets the thermography offset.
+    frame_flip_horizontal: bool
+        Gets/sets whether the frames are flipped horizontally. Only with SDK 5.
+    frame_flip_vertical: bool
+        Gets/sets whether the frames are flipped vertically. Only with SDK 5.
 
     Methods
     -------
@@ -998,6 +1023,8 @@ class SeekCamera(object):
         The thermography window is expressed in image coordinates. The global origin is
         the upper-left corner of the frame. Data outside the window is invalid.
 
+        NOTE: Only available with SDK 4. SDK 5 does not have the thermography window.
+
         Returns
         -------
         (int, int, int, int)
@@ -1006,9 +1033,15 @@ class SeekCamera(object):
 
         Raises
         ------
+        SeekCameraNotSupportedError
+            If the loaded SDK does not have the thermography window (SDK 5).
         SeekCameraError
             If an error occurs.
         """
+        _require_sdk_functions(
+            "thermography_window", "seekcamera_get_thermography_window"
+        )
+
         x, y, w, h, status = _clib.cseekcamera_get_thermography_window(self._camera)
         if is_error(status):
             raise error_from_status(status)
@@ -1017,6 +1050,10 @@ class SeekCamera(object):
 
     @thermography_window.setter
     def thermography_window(self, window):
+        _require_sdk_functions(
+            "thermography_window", "seekcamera_set_thermography_window"
+        )
+
         if not isinstance(window, tuple):
             raise SeekCameraInvalidParameterError
 
@@ -1074,8 +1111,12 @@ class SeekCamera(object):
         and the embedded processor. The pairing process and requirements are highly
         dependent on the characteristics of the camera and system.
 
-        WARNING: Function should not be called when a capture session is live. Pairing
-        commands are only applicable to Micro Cores.
+        A camera that is not yet paired with the system connects with the event
+        SeekCameraManagerEvent.READY_TO_PAIR instead of CONNECT. It has to be paired
+        with this function before it can be used. The SDK does not send a CONNECT event
+        afterwards.
+
+        WARNING: Function should not be called when a capture session is live.
 
         Parameters
         ----------
@@ -2123,6 +2164,98 @@ class SeekCamera(object):
             raise SeekCameraInvalidParameterError
 
         status = _clib.cseekcamera_set_thermography_offset(self._camera, offset)
+        if is_error(status):
+            raise error_from_status(status)
+
+    @property
+    def frame_flip_horizontal(self):
+        """Gets/sets whether the frames are flipped horizontally.
+
+        The frame flip horizontal feature mirrors the frame data horizontally on every
+        captured frame.
+
+        NOTE: Only available with SDK 5 or newer.
+
+        Returns
+        -------
+        bool
+            True if the frame data is flipped horizontally.
+
+        Raises
+        ------
+        SeekCameraInvalidParameterError
+            If the value to set is not a bool.
+        SeekCameraNotSupportedError
+            If the loaded SDK does not have the frame flip feature (SDK 4).
+        SeekCameraError
+            If an error occurs.
+        """
+        _require_sdk_functions(
+            "frame_flip_horizontal", "seekcamera_get_frame_flip_horizontal"
+        )
+
+        flip, status = _clib.cseekcamera_get_frame_flip_horizontal(self._camera)
+        if is_error(status):
+            raise error_from_status(status)
+
+        return flip.value
+
+    @frame_flip_horizontal.setter
+    def frame_flip_horizontal(self, flip):
+        _require_sdk_functions(
+            "frame_flip_horizontal", "seekcamera_set_frame_flip_horizontal"
+        )
+
+        if not isinstance(flip, bool):
+            raise SeekCameraInvalidParameterError
+
+        status = _clib.cseekcamera_set_frame_flip_horizontal(self._camera, flip)
+        if is_error(status):
+            raise error_from_status(status)
+
+    @property
+    def frame_flip_vertical(self):
+        """Gets/sets whether the frames are flipped vertically.
+
+        The frame flip vertical feature mirrors the frame data vertically on every
+        captured frame.
+
+        NOTE: Only available with SDK 5 or newer.
+
+        Returns
+        -------
+        bool
+            True if the frame data is flipped vertically.
+
+        Raises
+        ------
+        SeekCameraInvalidParameterError
+            If the value to set is not a bool.
+        SeekCameraNotSupportedError
+            If the loaded SDK does not have the frame flip feature (SDK 4).
+        SeekCameraError
+            If an error occurs.
+        """
+        _require_sdk_functions(
+            "frame_flip_vertical", "seekcamera_get_frame_flip_vertical"
+        )
+
+        flip, status = _clib.cseekcamera_get_frame_flip_vertical(self._camera)
+        if is_error(status):
+            raise error_from_status(status)
+
+        return flip.value
+
+    @frame_flip_vertical.setter
+    def frame_flip_vertical(self, flip):
+        _require_sdk_functions(
+            "frame_flip_vertical", "seekcamera_set_frame_flip_vertical"
+        )
+
+        if not isinstance(flip, bool):
+            raise SeekCameraInvalidParameterError
+
+        status = _clib.cseekcamera_set_frame_flip_vertical(self._camera, flip)
         if is_error(status):
             raise error_from_status(status)
 
